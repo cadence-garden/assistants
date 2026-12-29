@@ -1,0 +1,8 @@
+{
+  "note": "Exact strings exempt from the packed leak class (scripts/packed-leak-check.cjs), per packed file, with the exact number of occurrences. Add only reviewed, exact strings.",
+  "files": {
+    "bootstrap/references/bridge.md": {
+      "@example-public/process-plant": 1
+    }
+  }
+}

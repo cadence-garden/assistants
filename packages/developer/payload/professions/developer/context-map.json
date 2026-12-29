@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/developer/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "developer",
+    "definition": {
+      "source": "@cadence-garden/developer",
+      "revision": "sha256:87d9e676a1a26d30f6b28d9268177474263d71aade4f840486bef4dba2abc00d"
+    }
+  }
+}

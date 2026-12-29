@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/architect",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "architect-profession",
+      "entry": "professions/architect/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/architect/context-map.json",
+      "extends": {
+        "id": "developer",
+        "revision": "sha256:87d9e676a1a26d30f6b28d9268177474263d71aade4f840486bef4dba2abc00d",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/architect/context-map.json",
+      "owner": "@cadence-garden/architect",
+      "sha256": "757e37e815dbb646afa51fa08910ed8668b89b5425b3f6e2e6da08086a5a9fa4"
+    },
+    {
+      "path": "professions/architect/core.md",
+      "owner": "@cadence-garden/architect",
+      "sha256": "383d696b3ff6b7612538756527ffc9790a113f90875106d52851499a8387a2ec"
+    }
+  ]
+}

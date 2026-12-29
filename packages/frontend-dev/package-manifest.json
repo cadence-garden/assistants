@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/frontend-dev",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "frontend-dev",
+      "entry": "professions/frontend-dev/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/frontend-dev/context-map.json",
+      "extends": {
+        "id": "developer",
+        "revision": "sha256:87d9e676a1a26d30f6b28d9268177474263d71aade4f840486bef4dba2abc00d",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/frontend-dev/context-map.json",
+      "owner": "@cadence-garden/frontend-dev",
+      "sha256": "95ce268fa6ab1df5d986a0d61b404393e03b029186667f24fb02e4a25f66dc97"
+    },
+    {
+      "path": "professions/frontend-dev/core.md",
+      "owner": "@cadence-garden/frontend-dev",
+      "sha256": "927feeb2f15e02708a3ce019ce5d2e4db29cdbf4aeaf50efb518249a87c4c7ee"
+    }
+  ]
+}

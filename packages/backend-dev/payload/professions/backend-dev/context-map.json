@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/backend-dev/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "backend-dev",
+    "definition": {
+      "source": "@cadence-garden/backend-dev",
+      "revision": "sha256:7de4ea44c2323c9bbc0f329500c17721d521489f2e07d64f6e351076cc0e533a"
+    }
+  }
+}

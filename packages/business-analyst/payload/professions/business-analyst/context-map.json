@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/business-analyst/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "business-analyst",
+    "definition": {
+      "source": "@cadence-garden/business-analyst",
+      "revision": "sha256:a53af59cc1e9d6c2212e3986fe53313bb51f14a67acfa95ea3df2156a6ba9d03"
+    }
+  }
+}

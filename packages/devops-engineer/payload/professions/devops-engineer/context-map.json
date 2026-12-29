@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/devops-engineer/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "devops-engineer",
+    "definition": {
+      "source": "@cadence-garden/devops-engineer",
+      "revision": "sha256:7f9e83177a3cce440bdae08e3cffd63f06d03c9859b9a986ef221463230be73e"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  CADENCE_REQUIRE_BASE: '1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Check commit identity and English text
+        run: |
+          node scripts/identity-check.cjs --full
+          node scripts/english-only.cjs
+      - name: Check package pins, licences, manifests and packed content
+        run: node scripts/ci-check.cjs
+      - name: Install dependencies from the packed sources
+        run: node scripts/ci-prepare.cjs
+      - run: npm test
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      # The default TEMP holds a short name (RUNNER~1), and tests compare full paths.
+      - name: Use a temporary folder with its full name
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          echo "TEMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: python -m pip install --disable-pip-version-check pyyaml==6.0.3
+      - name: Install dependencies from the packed sources
+        run: node scripts/ci-prepare.cjs
+      - run: npm test
+      - run: npm run test:sets --workspace packages/assistant-base
+
+  composition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Check Gardener in a fresh garden without extensions
+        run: node scripts/ci-prepare.cjs --composition
+
+  # The other half of a change: this repository with Cadence Scrum, and the smoke tests of both.
+  scrum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # A coordinated change uses one branch name in both repositories; else main.
+      - name: Pick the matching branch of Cadence Scrum
+        id: process
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          ref=main
+          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Cadence Scrum: $ref"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: cadence-garden/agentic-scrum
+          ref: ${{ steps.process.outputs.ref }}
+          path: peers/agentic-scrum
+          persist-credentials: false
+      - name: Put Scrum Base into the process packages
+        working-directory: peers/agentic-scrum
+        run: npm run build
+      - name: Check the installed Scrum team and run both smoke suites
+        working-directory: peers/agentic-scrum
+        run: node ../../scripts/ci-prepare.cjs --scrum --composition

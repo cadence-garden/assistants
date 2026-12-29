@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/business-analyst",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "business-analyst",
+      "entry": "professions/business-analyst/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/business-analyst/context-map.json",
+      "extends": {
+        "id": "base-assistant",
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/business-analyst/context-map.json",
+      "owner": "@cadence-garden/business-analyst",
+      "sha256": "dfbf670ade8fa13bf6dad43331698d792dbe87be9a29059b891c918da1c0cec1"
+    },
+    {
+      "path": "professions/business-analyst/core.md",
+      "owner": "@cadence-garden/business-analyst",
+      "sha256": "5cbb42a29b46071167713cde3c6d59a44eda9bdb5c9eef861b9be1f2eb652fd7"
+    }
+  ]
+}

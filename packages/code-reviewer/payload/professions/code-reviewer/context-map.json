@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/code-reviewer/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "code-reviewer",
+    "definition": {
+      "source": "@cadence-garden/code-reviewer",
+      "revision": "sha256:f96771728a10062cdde79e100f3e2825648b87739bccc17cd029c75645a03d66"
+    }
+  }
+}

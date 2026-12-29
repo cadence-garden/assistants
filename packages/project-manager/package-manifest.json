@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/project-manager",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "project-manager",
+      "entry": "professions/project-manager/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/project-manager/context-map.json",
+      "extends": {
+        "id": "base-assistant",
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/project-manager/context-map.json",
+      "owner": "@cadence-garden/project-manager",
+      "sha256": "fff27d2a256910f9e027345d2bdbb2476c4d1f0229fbb8d759b9ee6385fdb43d"
+    },
+    {
+      "path": "professions/project-manager/core.md",
+      "owner": "@cadence-garden/project-manager",
+      "sha256": "85eeb5953acf861130db4d29279efa007bdc0cc9ed247e6acdd1101f36776b4f"
+    }
+  ]
+}

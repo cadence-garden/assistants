@@ -1,0 +1,17 @@
+{
+  "name": "@cadence-garden/assistants-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/check-workspace.cjs build",
+    "test": "node scripts/check-workspace.cjs test",
+    "test:integration": "node --test tests/*.test.cjs"
+  }
+}

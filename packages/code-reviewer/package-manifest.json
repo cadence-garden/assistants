@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/code-reviewer",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "code-reviewer",
+      "entry": "professions/code-reviewer/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/code-reviewer/context-map.json",
+      "extends": {
+        "id": "developer",
+        "revision": "sha256:87d9e676a1a26d30f6b28d9268177474263d71aade4f840486bef4dba2abc00d",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/code-reviewer/context-map.json",
+      "owner": "@cadence-garden/code-reviewer",
+      "sha256": "3c7df3c6cb917d7881b58872b72c59f04ecaed4646465f450d846ea26bdc709a"
+    },
+    {
+      "path": "professions/code-reviewer/core.md",
+      "owner": "@cadence-garden/code-reviewer",
+      "sha256": "d8bba64d17f324bcc65fc5002f59b7bc981e317885af03bd25874dd2ac7261af"
+    }
+  ]
+}

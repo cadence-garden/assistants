@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/architect/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "architect-profession",
+    "definition": {
+      "source": "@cadence-garden/architect",
+      "revision": "sha256:b0dc240f69d90cc7e0c7a2476d237592490ad13e9c761098481280d4286553d8"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@cadence-garden/code-reviewer",
+  "version": "0.1.0",
+  "description": "Code Reviewer: abstract profession template for Cadence assistants.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "author": "Cadence",
+  "homepage": "https://github.com/cadence-garden",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cadence-garden/assistants.git",
+    "directory": "packages/code-reviewer"
+  },
+  "main": "index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./package.json": "./package.json",
+    "./manifest": "./package-manifest.json"
+  },
+  "files": [
+    "index.cjs",
+    "payload/",
+    "package-manifest.json",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "peerDependencies": {
+    "@cadence-garden/assistant-base": "^0.3.1",
+    "@cadence-garden/developer": "^0.1.0"
+  }
+}

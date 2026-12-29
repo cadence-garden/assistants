@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/project-manager/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "project-manager",
+    "definition": {
+      "source": "@cadence-garden/project-manager",
+      "revision": "sha256:5e50d06826d550fc94d4d569505c705d4a7e3141f541fcd35ea350fab77e1002"
+    }
+  }
+}

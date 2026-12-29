@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/product-manager/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "product-manager",
+    "definition": {
+      "source": "@cadence-garden/product-manager",
+      "revision": "sha256:2b3bc9c9894093b413933187f95c42c321c0630b71641eeda6068589dc01e228"
+    }
+  }
+}

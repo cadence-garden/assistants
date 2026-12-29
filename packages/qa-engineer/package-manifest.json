@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/qa-engineer",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "qa-engineer",
+      "entry": "professions/qa-engineer/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/qa-engineer/context-map.json",
+      "extends": {
+        "id": "base-assistant",
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/qa-engineer/context-map.json",
+      "owner": "@cadence-garden/qa-engineer",
+      "sha256": "b08f3e687d16dd596100f7d69704b4295ae4844d2ad203a6c9d894d5b87bba86"
+    },
+    {
+      "path": "professions/qa-engineer/core.md",
+      "owner": "@cadence-garden/qa-engineer",
+      "sha256": "6e38f65f05e428f45e2ed3e4d1f8a9b289bfb39b2a8fd030d8feaed7856f5b9b"
+    }
+  ]
+}

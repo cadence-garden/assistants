@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/frontend-dev/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "frontend-dev",
+    "definition": {
+      "source": "@cadence-garden/frontend-dev",
+      "revision": "sha256:de1bc60e76aba1a83ca088186ab7606e8ccf80656bc93de061cbb95ea809d5af"
+    }
+  }
+}

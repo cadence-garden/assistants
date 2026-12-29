@@ -1,0 +1,45 @@
+# Contributing to Cadence Assistants
+
+Thank you for helping. This repository is part of [Cadence](https://github.com/cadence-garden)
+and is licensed under Apache-2.0. Contributions are accepted under the same licence.
+
+## Layout
+
+- `packages/assistant-base/` is the shared runtime. Its
+  [own page](packages/assistant-base/CONTRIBUTING.md) explains its inside.
+- `packages/gardener/` is the Gardener. Its
+  [own page](packages/gardener/CONTRIBUTING.md) explains its inside.
+- The other folders in `packages/` are the profession templates. They are generated
+  from `profession-templates.json` by `scripts/build-professions.cjs`: change the list
+  and run `npm run build`, never the files.
+- `assistants/publisher/` is the Publisher, delivered as source with its own
+  checksums. Read its [README](assistants/publisher/README.md) before a change.
+- `scripts/` holds the checks of the whole repository, `tests/` the tests of the
+  packages together.
+
+## Build and test
+
+Use Node.js 22 and Python 3. In a clean checkout, at the top of the repository:
+
+```
+node scripts/ci-prepare.cjs   # install the packed sources for the tests
+npm run build                 # regenerate the templates and the generated parts of the packages
+npm test                      # all package tests, the Publisher checks, the composition
+```
+
+CI runs these tests on every pull request, on Linux and Windows. It also checks
+identity, licences, checksums and the packed content, and tries the Gardener in a
+fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). A change
+that needs both repositories uses the same branch name in each of them; CI then tries
+the two branches together.
+
+## Conventions
+
+- English only. No machine-specific paths, credentials or tokens in any file.
+- Shipped files carry no references to external trackers; name Skills, roles and
+  presets by their ids instead. A test enforces this.
+- Role pins (`extends.revision`) must stay current: when a parent role changes, its
+  children are re-pinned in the same release. A changed profession template also needs
+  a new version and its earlier revision in the list; the build asks for both.
+- Each npm package has its own version. Releases are published from CI with npm
+  trusted publishing and provenance.

@@ -1,0 +1,68 @@
+{
+  "note": "SHA-256 of the portable program units. All digests are checked before import.",
+  "units": {
+    "profile": {
+      "file": "profile/profile.mjs",
+      "sha256": "ebb343d877f02ccb01ac7f02f9dcb82afaf1de606b0c510920431d8f260aaef0"
+    },
+    "freeze": {
+      "file": "freeze/freeze.mjs",
+      "sha256": "394be98d67783f5ebbd2db138a812291b341af3f0d06d0f1ce2f9dd61f383770"
+    },
+    "checks": {
+      "file": "checks/checks.mjs",
+      "sha256": "9dfc4cd25c13260a6dab4bf812b991bb15a9c255d8897c3aabd98a794fea4df2"
+    },
+    "look": {
+      "file": "look/look.mjs",
+      "sha256": "fffc97bbe96f5ee7f058fd2b1c4bf0d9d46337586f916cc43d82e6d3700c9674"
+    },
+    "call": {
+      "file": "call/call.mjs",
+      "sha256": "5bec1a1471f43ae77934cfa6ca3b18430b934c339f60c524a7b1038b2870f560"
+    },
+    "readback": {
+      "file": "readback/readback.mjs",
+      "sha256": "a51c32578dcd70325d930f724a09f692b32ed3f98d9a3a030489a2166a0f2d0b"
+    },
+    "trail": {
+      "file": "trail/trail.mjs",
+      "sha256": "481e438d819b7c9024b9711c5253be2deeed506778624d9af9841cb8ef3ac654"
+    },
+    "run": {
+      "file": "run/run.mjs",
+      "sha256": "411d1037aca5738c83a099e0cb131ea4f4e84050686676c62cadd67df2193815"
+    },
+    "resume": {
+      "file": "resume/resume.mjs",
+      "sha256": "6d8a1cb93db59550f714c2e507b03bbc55db1ef82facff675a10866ae9086b58"
+    },
+    "callback": {
+      "file": "callback/callback.mjs",
+      "sha256": "65b5b2f9cb9f9cc7d520ce5bb0228bf66b201e0771824e2f9600593109c99e37"
+    }
+  },
+  "blocks_note": "SHA-256 of the shared blocks, relative to assistant-blocks/.",
+  "blocks": {
+    "claim": {
+      "file": "claim/v1/index.mjs",
+      "version": "v1",
+      "sha256": "59f7e093c8f55466fe3373566a5fb1b2c182d93fa67a1b3813ba4b97b9a99edc"
+    },
+    "store": {
+      "file": "store/v1/index.mjs",
+      "version": "v1",
+      "sha256": "742fc61b991e479ecb603565a981593b90659167e8bf6230cf31caf90a67f5b0"
+    },
+    "store-lock": {
+      "file": "store/v1/lock.mjs",
+      "version": "v1",
+      "sha256": "5163ce7fa30967df7ff0a5d022ecb239cfdb0ee51cefc7ac2b249f9350bbf4ef"
+    },
+    "attachments": {
+      "file": "attachments/index.mjs",
+      "version": "none",
+      "sha256": "9d6c382b30afaa17ad1b9fc8b6e64e931fe6bbcb9e2e2adf2642a0aa076bfa00"
+    }
+  }
+}

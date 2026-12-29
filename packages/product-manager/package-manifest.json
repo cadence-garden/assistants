@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/product-manager",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "product-manager",
+      "entry": "professions/product-manager/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/product-manager/context-map.json",
+      "extends": {
+        "id": "base-assistant",
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/product-manager/context-map.json",
+      "owner": "@cadence-garden/product-manager",
+      "sha256": "85d4495939e99df680b6ae8dfd2186e7b060169579373c9025ad052b7aca23b2"
+    },
+    {
+      "path": "professions/product-manager/core.md",
+      "owner": "@cadence-garden/product-manager",
+      "sha256": "f0aa964d655e293b850afdff7eef5ccb22bbb2ab4c14ac32fb54c050951fdae9"
+    }
+  ]
+}

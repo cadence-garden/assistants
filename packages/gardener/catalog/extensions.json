@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "extensions": [
+    {
+      "id": "agentic-scrum",
+      "package": "@cadence-garden/agentic-scrum",
+      "access": "public",
+      "repository": "https://github.com/cadence-garden/agentic-scrum",
+      "description": "Agentic Scrum: a full Scrum team of AI assistants."
+    }
+  ]
+}

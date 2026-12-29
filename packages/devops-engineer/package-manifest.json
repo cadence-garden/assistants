@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/devops-engineer",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "devops-engineer",
+      "entry": "professions/devops-engineer/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/devops-engineer/context-map.json",
+      "extends": {
+        "id": "developer",
+        "revision": "sha256:87d9e676a1a26d30f6b28d9268177474263d71aade4f840486bef4dba2abc00d",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/devops-engineer/context-map.json",
+      "owner": "@cadence-garden/devops-engineer",
+      "sha256": "4f9c6aa110d89d9a9c7936bd409c8f8da144aea5c6b8d28ab8e210e63990fe6c"
+    },
+    {
+      "path": "professions/devops-engineer/core.md",
+      "owner": "@cadence-garden/devops-engineer",
+      "sha256": "070cf6147421f92507696f1b8556fcbff1c7442ddbce0d8271344378dc3fa8ae"
+    }
+  ]
+}

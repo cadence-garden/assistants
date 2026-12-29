@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "name": "@cadence-garden/developer",
+  "version": "0.1.0",
+  "entrypoints": {},
+  "contextualConduct": {
+    "version": 1,
+    "core": [],
+    "modules": []
+  },
+  "baseline": [],
+  "ordinaryContext": [],
+  "roles": [
+    {
+      "id": "developer",
+      "entry": "professions/developer/core.md",
+      "domain": "profession",
+      "abstract": true,
+      "internal": true,
+      "context": [],
+      "delegation": [],
+      "contextMap": "professions/developer/context-map.json",
+      "extends": {
+        "id": "base-assistant",
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "patterns": "installed"
+      }
+    }
+  ],
+  "roleExtensions": [],
+  "capabilities": [],
+  "capabilityExtensions": [],
+  "discoveryLinks": [],
+  "files": [
+    {
+      "path": "professions/developer/context-map.json",
+      "owner": "@cadence-garden/developer",
+      "sha256": "17bd361d528c4f6b2e07c4f2ca618d60ef1c7e22864067475b69046e81f4872c"
+    },
+    {
+      "path": "professions/developer/core.md",
+      "owner": "@cadence-garden/developer",
+      "sha256": "fb11c964728cb07b3819b52639ff66fa6a2fc6236b0d16e5b5ce77057c8bdc3a"
+    }
+  ]
+}

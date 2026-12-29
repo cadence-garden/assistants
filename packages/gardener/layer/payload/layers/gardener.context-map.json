@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "core": [
+    "agents/gardener/core.md"
+  ],
+  "modules": [
+    {
+      "id": "gardener.delegate-task",
+      "triggers": [
+        "task.delegate"
+      ],
+      "resources": [
+        "agents/gardener/modules/delegate-task.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.operating-modes",
+      "triggers": [
+        "mode.manage"
+      ],
+      "resources": [
+        "agents/gardener/modules/operating-modes.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.orient-and-report",
+      "triggers": [
+        "request.receive",
+        "report.summary"
+      ],
+      "resources": [
+        "agents/gardener/modules/orient-and-report.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.plant",
+      "triggers": [
+        "plant.setup"
+      ],
+      "resources": [
+        "agents/gardener/modules/plant.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.question-card",
+      "triggers": [
+        "question.answer",
+        "question.escalate"
+      ],
+      "resources": [
+        "agents/gardener/modules/question-card.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.track-delegated-task",
+      "triggers": [
+        "task.track"
+      ],
+      "resources": [
+        "agents/gardener/modules/track-delegated-task.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.usage-guard",
+      "triggers": [
+        "request.receive",
+        "task.delegate",
+        "usage.manage"
+      ],
+      "resources": [
+        "agents/gardener/modules/usage-guard.md"
+      ],
+      "requires": []
+    },
+    {
+      "id": "gardener.verify-and-accept",
+      "triggers": [
+        "work.accept"
+      ],
+      "resources": [
+        "agents/gardener/modules/verify-and-accept.md"
+      ],
+      "requires": []
+    }
+  ],
+  "budget": {
+    "maxCoreBytes": 4608,
+    "maxCoreResources": 1,
+    "maxModuleBytes": 4096
+  },
+  "layer": {
+    "id": "gardener",
+    "definition": {
+      "source": "cadence-garden/assistants",
+      "revision": "sha256:4154c13fb9402316676f93191e8d3c7c23e51898ab45ba316d5efe9bd4e190c6"
+    },
+    "priorRevisions": [
+      {
+        "revision": "sha256:e5ede1f404ebbf37befd8e36491f30bd91d5763152f81822160495eb24195ed9"
+      },
+      {
+        "revision": "sha256:7621dc7f470d5e51b1f3cd50f87e5c5469dd9a7c4e162d665296e34aff409a67"
+      },
+      {
+        "revision": "sha256:47a513cb570d6306e5dedcae6b27bf56a97b0f6bfab04bf4b85e0f4f773e70b2"
+      },
+      {
+        "revision": "sha256:6279a48da00eda0e459282e73a9f7f929cafa748dbee0cfa02b72a89eb71dfaf"
+      }
+    ]
+  }
+}

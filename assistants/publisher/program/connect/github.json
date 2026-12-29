@@ -1,0 +1,120 @@
+{
+  "platform": "github",
+  "environment": "GitHub CLI with a separately configured sign-in",
+  "version_seen": "gh version 2.87.3 (2026-02-23)",
+  "format_seen": "gh: the comment address on stdout; gh api: JSON of the REST API",
+  "access_from": "The active GitHub CLI session",
+  "call_timeout_s": 120,
+  "no_answer_patterns": [
+    "timed? ?out",
+    "connection (reset|refused)",
+    "EOF",
+    "HTTP 50[234]"
+  ],
+  "look_max": 100,
+  "classify": [
+    {
+      "code": "404",
+      "word": "unknown",
+      "source": "REST API: an issue or comment that is not there, or not readable for this account"
+    },
+    {
+      "code": "403",
+      "word": "refused-rights",
+      "source": "REST API: no right for this account"
+    },
+    {
+      "code": "410",
+      "word": "contract-changed",
+      "source": "REST API: issues switched off for the repository"
+    },
+    {
+      "code": "422",
+      "word": "refused-check",
+      "source": "REST API: the request was not taken"
+    }
+  ],
+  "ways": [
+    {
+      "id": "gh",
+      "kind": "cli",
+      "available": true,
+      "source": "GitHub CLI"
+    },
+    {
+      "id": "gh-api",
+      "kind": "api",
+      "available": true,
+      "source": "GitHub REST API through the GitHub CLI"
+    }
+  ],
+  "pairs": [
+    {
+      "operation": "comment",
+      "way": "gh",
+      "state": "unproven",
+      "group": "G3",
+      "marker_place": {
+        "part": "body",
+        "line": "last"
+      },
+      "readback": "gh api repos/<place>/issues/comments/<id>",
+      "normalise": [
+        "CRLF-to-LF",
+        "strip-one-final-LF"
+      ],
+      "equal": [
+        {
+          "part": "body",
+          "kind": "text"
+        }
+      ],
+      "no_readback_source": null,
+      "deletes": null,
+      "merge_kinds": null,
+      "proven_by": null,
+      "retired": null,
+      "source": "GitHub issue comment connector in connect.mjs"
+    }
+  ],
+  "limits": [
+    {
+      "what": "comments read by one look",
+      "value": 100,
+      "source": "look_max of this profile"
+    }
+  ],
+  "sources": [
+    {
+      "ref": "connect.mjs",
+      "kind": "tool",
+      "date": "2026-12-27",
+      "version": null
+    },
+    {
+      "ref": "gh --version",
+      "kind": "tool",
+      "date": "2026-12-27",
+      "version": "2.87.3"
+    }
+  ],
+  "ways_compared": [
+    {
+      "operation": "comment",
+      "way": "gh",
+      "offers": "gh issue comment <n> --repo <place> --body-file <file>",
+      "finds_marker": true,
+      "reads_back": true,
+      "group": "G3",
+      "identity": "the account of gh",
+      "limits": "one comment per call",
+      "rights": "write to issues of the repository",
+      "official": true,
+      "proven": false,
+      "picked": true,
+      "reason": "The CLI returns a comment URL for readback."
+    }
+  ],
+  "instruction": "github.md",
+  "declined": []
+}

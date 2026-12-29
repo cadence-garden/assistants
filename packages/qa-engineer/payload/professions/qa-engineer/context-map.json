@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "core": [
+    "professions/qa-engineer/core.md"
+  ],
+  "modules": [],
+  "budget": {
+    "maxCoreBytes": 512,
+    "maxCoreResources": 1
+  },
+  "layer": {
+    "id": "qa-engineer",
+    "definition": {
+      "source": "@cadence-garden/qa-engineer",
+      "revision": "sha256:a543b02f7e1b902cc8ce0039837b95e3a35e27433241b4103abfd238a48332d6"
+    }
+  }
+}
