@@ -33,6 +33,11 @@ fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). A 
 that needs both repositories uses the same branch name in each of them; CI then tries
 the two branches together.
 
+## Work with the Gardener
+
+`npm ci` at the top installs the released Gardener for work in this repository. It is not the code
+under test. The tests above need a clean checkout: run them in a second one, or leave them to CI.
+
 ## Conventions
 
 - English only. No machine-specific paths, credentials or tokens in any file.

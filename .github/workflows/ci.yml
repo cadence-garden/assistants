@@ -51,7 +51,8 @@ jobs:
       - name: Install dependencies from the packed sources
         run: node scripts/ci-prepare.cjs
       - run: npm test
-      - run: npm run test:sets --workspace packages/assistant-base
+      - run: npm run test:sets
+        working-directory: packages/assistant-base
 
   composition:
     runs-on: ubuntu-latest
