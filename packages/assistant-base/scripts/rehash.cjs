@@ -1,5 +1,6 @@
 'use strict';
 // Recompute (default) or check (--check) the sha256 file list of each package manifest.
+// The version in package.json is the one source: the toolshed and the Patterns pin of Base Assistant follow it.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -7,6 +8,13 @@ const root = path.resolve(__dirname, '..');
 const check = process.argv.includes('--check');
 const walk = (dir, base = dir) => fs.readdirSync(dir, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name)).replaceAll('\\', '/')]);
 let stale = 0;
+const {name, version} = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+for (const [file, pins] of [['toolshed/package.json', j => [j]], ['payload/agents/base-assistant/context-map.json', j => j.layer.patterns.filter(p => p.owner === name)]]) {
+  const full = path.join(root, file), j = JSON.parse(fs.readFileSync(full, 'utf8')), old = pins(j).filter(p => p.version !== version);
+  if (!old.length) continue;
+  stale++;
+  if (!check) { for (const p of old) p.version = version; fs.writeFileSync(full, JSON.stringify(j, null, 2) + '\n'); }
+}
 for (const dir of [".","toolshed"].map(d => path.join(root, d))) {
   const mf = path.join(dir, 'package-manifest.json');
   const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
@@ -17,5 +25,5 @@ for (const dir of [".","toolshed"].map(d => path.join(root, d))) {
     if (!check) { m.name = meta.name; m.version = meta.version; m.files = files; fs.writeFileSync(mf, JSON.stringify(m, null, 2) + '\n'); }
   }
 }
-if (check && stale) { console.error(stale + ' manifest(s) out of date; run npm run build'); process.exit(1); }
+if (check && stale) { console.error(stale + ' manifest(s) or version(s) out of date; run npm run build'); process.exit(1); }
 console.log(check ? 'manifests current' : 'manifests written');

@@ -1,5 +1,5 @@
 name: Publish to npm
-# Release or manually dispatch on a tag such as assistant-base-v0.3.1, gardener-v0.1.30 or developer-v0.1.0.
+# Release or manually dispatch on a tag such as assistant-base-v0.4.0, gardener-v0.2.0 or developer-v0.1.0.
 # Every package in packages/ is known, the profession templates included; scripts/ci-check.cjs finds it by its tag.
 # The first versions have an order: node scripts/release-order.cjs prints it from the peers and dependencies.
 on:
