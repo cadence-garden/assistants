@@ -5,7 +5,7 @@ feature that you switch on.
 
 ## What it is
 
-- A **hub** is a lasting chat with the Gardener, for one kind of work or one product. There it
+- A **hub** is a lasting chat with the Gardener, for one kind of work or one product. There the Gardener
   decides, hands out work and collects the results; the chat stays short. You talk to the hub.
 - A **lane** is a short-lived helper for one bounded task, in a chat of its own or in the
   background. It does the task, returns the result to its hub and is closed.
@@ -54,3 +54,4 @@ Say you look after a website, and three things are due: new texts, a price table
 - [Questions from delegates](../README.md#questions-from-delegates): how a helper's question is
   handled, in detail
 - [Hooks](../README.md#hooks): what is enforced, and how to register it
+- Not answered here? Ask the Gardener.

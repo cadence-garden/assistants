@@ -1,8 +1,7 @@
 # Gardener
 
-Gardener is your main assistant. You work through it: it is the intermediary, the owner of the
-outcome, and the one you trust with every change AI makes in your project. The next part
-shows how you work with it; [Install](#install) comes after it.
+Gardener is your main assistant: you tell it what you want, and it answers for the result. The next
+part shows how you work with it; [Install](#install) comes after it.
 
 Gardener is part of [Cadence](https://github.com/cadence-garden).
 
@@ -48,7 +47,9 @@ For several tasks side by side, see [Hubs and lanes](docs/hubs-and-lanes.md).
   hands it the finished text or change.
 - **Most of this is instruction, not a lock.** An assistant can make a mistake. A part can be
   enforced in Claude Code by [hooks](#hooks), small checks that run before an action. They work only
-  after you have agreed to register them, and they do not catch everything.
+  after you have agreed to register them. The one that keeps other assistants from writing to the
+  outside must also be told who the writer is; until then it stops nothing. The part on
+  [hooks](#hooks) shows how, under "Changes". None of them catches everything.
 - **A new chat does not know the old one.** The Gardener is told to keep open tasks in
   `.cadence/work-plan.md`. For something important, ask it to write it down there.
 
@@ -59,6 +60,7 @@ For several tasks side by side, see [Hubs and lanes](docs/hubs-and-lanes.md).
 - [Questions from delegates](#questions-from-delegates) (helpers) and [Hooks](#hooks): the technical
   detail
 - [Unattended runs](#unattended-runs): when nobody is there to answer
+- Not answered here? Ask the Gardener.
 
 ## Install
 
