@@ -214,3 +214,67 @@ jobs:
         env:
           CADENCE_COMPLETE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: node ../../scripts/ci-prepare.cjs --scrum --complete
+
+  # Before a release: do the instructions of the last release still make a project that works, once the new packages are out?
+  new-project:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # The default TEMP holds a short name (RUNNER~1), and tests compare full paths.
+      - name: Use a temporary folder with its full name
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p /c/cadence-tests
+          echo 'TEMP=C:\cadence-tests' >> "$GITHUB_ENV"
+          echo 'TMP=C:\cadence-tests' >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: python -m pip install --disable-pip-version-check pyyaml==6.0.3
+        if: runner.os == 'Windows'
+      # A coordinated change uses one branch name in both repositories; else main.
+      - name: Pick the matching branch of Cadence Scrum
+        id: process
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          ref=main
+          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Cadence Scrum: $ref"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: cadence-garden/agentic-scrum
+          ref: ${{ steps.process.outputs.ref }}
+          path: peers/agentic-scrum
+          persist-credentials: false
+      - name: Put Scrum Base into the process packages
+        working-directory: peers/agentic-scrum
+        run: npm run build
+      - name: Make new projects by the instructions of the last release
+        run: node scripts/new-project.cjs peers/agentic-scrum/packages/agentic-scrum
+
+  # Before a release: its whole way for every package, into a registry on the runner. Nothing is published.
+  release-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: node scripts/release-rehearsal.cjs
