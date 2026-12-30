@@ -4,6 +4,8 @@
 // compares what arrives with what the definitions need: the files that the resolver selects, the
 // base of a variant, the Skill that a Flow has the role carry out, the card, and other own Skills.
 // CADENCE_COMPLETE=full also walks test mode, every later moment and every context of `conduct`.
+// CADENCE_COMPLETE_PART=2/4 walks the second of four parts; the four together are the whole.
+// The answers come from a few processes that stay (answers.cjs); K0 compares them with the real command.
 // CADENCE_CHECK_ROOT checks an existing garden instead of a new one.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -12,20 +14,25 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {execFile} = require('node:child_process');
 const {skip, buildGarden, effects} = require('./support.cjs');
+const {answers, command: commandFile} = require('./answers.cjs');
 
 const given = process.env.CADENCE_CHECK_ROOT, full = process.env.CADENCE_COMPLETE === 'full', off = given ? false : skip;
-let root, env, plant, caps, files;
+const [part, parts] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.CADENCE_COMPLETE_PART || '1/1') || []).slice(1).map(Number);
+if (!parts || part > parts) throw Error('CADENCE_COMPLETE_PART is <part>/<parts>, such as 2/4');
+// The items of this part, in an order that every part sees alike.
+const mine = list => list.map(item => [JSON.stringify(item), item]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).filter((_, i) => i % parts === part - 1).map(([, item]) => item);
+let root, env, plant, caps, files, pool;
 const norm = file => path.resolve(root, file);
 const at = file => import(pathToFileURL(path.join(root, 'node_modules', '@cadence-garden', 'gardener', 'lib', file)).href);
 const cache = new Map();
 const run = (command, mode = {}) => {
   const id = JSON.stringify([command, mode]);
-  if (!cache.has(id)) cache.set(id, new Promise(end => execFile(process.execPath, [path.join(root, 'node_modules', '@cadence-garden', 'gardener', 'bin', 'cadence-gardener.mjs'), ...command.split(' ')], {cwd: root, env: {...env, ...mode}, maxBuffer: 1 << 27, windowsHide: true}, (error, stdout) => { let json; try { json = JSON.parse(stdout); } catch { json = {ok: false, error: 'no JSON: ' + stdout.slice(0, 200)}; } end({size: stdout.length, json}); })));
+  if (!cache.has(id)) cache.set(id, pool.ask(command.split(' '), mode).then(({stdout}) => { let json; try { json = JSON.parse(stdout); } catch { json = {ok: false, error: 'no JSON: ' + stdout.slice(0, 200)}; } return {size: stdout.length, json}; }));
   return cache.get(id);
 };
 const COMMAND = /(?:cadence-gardener|npm run gardener --) ((?:role|conduct)\b[^\n`"()]*?)(?=[.,:]?(?:\s[A-Z(]|$|\n|, for example))/;
 const command = line => COMMAND.exec(line)?.[1].trim();
-const inParallel = async (list, work) => { const queue = [...list]; await Promise.all([1, 2, 3, 4].map(async () => { while (queue.length) await work(queue.shift()); })); };
+const inParallel = async (list, work) => { const queue = [...list]; await Promise.all(Array.from({length: 2 * pool.size}, async () => { while (queue.length) await work(queue.shift()); })); };
 
 // Every text of the start (first answer and the parts that it names), and what is named for later.
 async function walk(start, mode) {
@@ -55,26 +62,42 @@ test.before(async () => {
   root = given ? path.resolve(given) : buildGarden({plant: true}); env = {...effects().env}; delete env.CADENCE_EXECUTION_MODE;
   const {loadInstalledPlant} = await at('plant-package.mjs');
   try { plant = loadInstalledPlant(root); } catch { plant = null; } // a garden with the Gardener only
+  pool = answers(root, env);
   caps = plant ? plant.capabilities().filter(c => c.entry) : []; files = new Map();
   for (const c of caps) try { files.set(path.normalize(plant.resource(c.entry, c.owner)), c); } catch { /* named where it is needed */ }
+});
+
+test.after(() => pool?.close());
+
+test('K0 the processes that stay answer as the real command does', {skip: off}, async () => {
+  const role = plant ? plant.roles().find(r => r.contextual?.contextMap && !r.callers?.length).id : 'gardener', test = {CADENCE_EXECUTION_MODE: 'test', CADENCE_TEST_RUN: 'k0'};
+  const offered = command((await run('role ' + role)).json.task_commands?.[0] || '');
+  const calls = [['roles'], ['role gardener'], ['role ' + role], ...(offered ? [[offered], [offered, test]] : []), ['role ' + role, test], ['conduct', test], ['conduct --catalog', test], ['role no-such-role'], ['role ' + role + ' --operation no-such-task'], ['role ' + role]];
+  for (const [line, mode = {}] of calls) {
+    const real = await new Promise(end => execFile(process.execPath, [commandFile(root), ...line.split(' ')], {cwd: root, env: {...env, ...mode}, maxBuffer: 1 << 27, windowsHide: true}, (error, stdout) => end({stdout, status: error ? error.code : 0})));
+    assert.deepStrictEqual(await pool.ask(line.split(' '), mode), real, line);
+  }
 });
 
 test('K1 every offered task brings or names each text that it rests on', {skip: off}, async t => {
   const faults = [], tasks = [], moments = new Set(), report = {steps: [], split: []};
   const own = ['gardener', 'interpreter', ...((await run('roles --full')).json.project_assistants || []).filter(a => !a.problem).map(a => a.id)]; // their definitions are not in the package
   const roles = [...new Set([...own, ...(plant ? plant.roles().map(r => r.id) : [])])];
+  const ownRoles = new Set(mine(roles)); // every part asks each role for its tasks, and looks closer at its own roles
   await inParallel(roles, async role => {
     let start = 'role ' + role, w = await walk(start); const caller = /^Only ([a-z-]+) calls /.exec(w.error || '');
     if (caller) w = await walk(start += ' --caller ' + caller[1]);
     if (w.error) return faults.push(start + ': ' + w.error);
     for (const c of w.first.task_commands || []) tasks.push([role, command(c)]);
+    if (!ownRoles.has(role)) return;
     // The command that the first answer names for a test works for every role.
     const said = command(w.first.test), x = await walk(said); if (!x.first?.test_mode) faults.push(`${said}: ${x.error || 'no text of test mode'}`);
     for (const name of w.names) { const got = await moment(w, name); if (!got.size) faults.push(`${start}: the moment ${name} brings nothing`); }
   });
   const fileOf = id => [...files].find(([, c]) => c.id === id)?.[0];
   const byPath = p => [...files].find(([, c]) => c.entry === p + '/SKILL.md')?.[0];
-  await inParallel(tasks, async ([role, start]) => {
+  const ownTasks = mine(tasks);
+  await inParallel(ownTasks, async ([role, start]) => {
     const w = await walk(start), say = text => faults.push(`${start}: ${text}`);
     if (w.error) return say(w.error);
     const operation = / --operation ([a-z0-9.-]+)/.exec(start)[1], has = f => w.texts.has(path.normalize(f));
@@ -119,7 +142,7 @@ test('K1 every offered task brings or names each text that it rests on', {skip: 
     }
   });
   await inParallel(moments, async c => { const w = await walk(c); if (w.error) faults.push(c + ': ' + w.error); });
-  t.diagnostic(`${roles.length} roles, ${tasks.length} tasks, ${moments.size} commands for another own Skill, ${cache.size} answers`);
+  t.diagnostic(`part ${part}/${parts}: ${ownRoles.size} of ${roles.length} roles, ${ownTasks.length} of ${tasks.length} tasks, ${moments.size} commands for another own Skill, ${cache.size} answers`);
   if (!given) assert.ok(tasks.length > 20, tasks.length + ' tasks');
   assert.deepStrictEqual(faults.sort(), []);
 });
@@ -127,7 +150,7 @@ test('K1 every offered task brings or names each text that it rests on', {skip: 
 test('K2 `conduct` brings or names every text that it selected', {skip: off || !full && 'only with CADENCE_COMPLETE=full'}, async t => {
   const index = (await run('conduct --catalog')).json, triggers = [...new Set(JSON.stringify(index.catalog ?? index).match(/"triggers":\[[^\]]*\]/g)?.flatMap(x => JSON.parse(x.slice(11))) || [])], faults = [];
   let tried = 0;
-  await inParallel([['request.receive', 'work.start'], ...triggers.map(x => [x])], async contexts => {
+  await inParallel(mine([['request.receive', 'work.start'], ...triggers.map(x => [x])]), async contexts => {
     const start = 'conduct --contexts ' + contexts.join(','), all = await run(start + ' --full'); if (all.json.ok === false) return; tried++;
     const w = await walk(start); if (w.error) return faults.push(start + ': ' + w.error);
     const got = new Set(w.texts.keys()); for (const n of w.names) for (const f of (await moment(w, n)).keys()) got.add(f);
@@ -135,6 +158,7 @@ test('K2 `conduct` brings or names every text that it selected', {skip: off || !
     for (const f of w.first.read_files || []) got.add(norm(f.replace(/ \(\d+ characters\)$/, '')));
     for (const r of all.json.resources || []) if (!got.has(path.normalize(r.absolute ?? norm(r.path)))) faults.push(`${start}: not here and not named: ${r.path}`);
   });
-  t.diagnostic(tried + ' contexts');
+  t.diagnostic(`part ${part}/${parts}: ${tried} of ${triggers.length + 1} contexts`);
+  assert.ok(triggers.length > 5, triggers.length + ' contexts in the catalog');
   assert.deepStrictEqual(faults.sort(), []);
 });

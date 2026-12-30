@@ -29,7 +29,8 @@ npm test                      # all package tests, the Publisher checks, the com
 
 CI runs these tests on every pull request, on Linux and Windows. It also checks
 identity, licences, checksums and the packed content, and tries the Gardener in a
-fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). A change
+fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). You need to run
+nothing on your own computer: CI runs every test of this repository, also the slow ones. A change
 that needs both repositories uses the same branch name in each of them; CI then tries
 the two branches together.
 

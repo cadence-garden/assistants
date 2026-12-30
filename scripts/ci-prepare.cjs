@@ -1,6 +1,7 @@
 'use strict';
 // Run from the root of either repository, on a clean CI checkout.
 // --scrum: the current folder is the repository of Agentic Scrum, already built (npm run build), with this one checked out in it or around it.
+// --scrum --complete: only the full form of the test of complete answers; CADENCE_COMPLETE_PART names the part.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -8,7 +9,9 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const assistants = path.resolve(__dirname, '..', 'packages');
 const scrum = process.argv.includes('--scrum') ? path.resolve('packages') : null;
-const composition = process.argv.includes('--composition');
+const complete = process.argv.includes('--complete');
+if (complete && !scrum) throw Error('--complete needs --scrum: the full form walks the roles of an installed process');
+const composition = complete || process.argv.includes('--composition');
 const gardener = path.join(assistants, 'gardener');
 const templates = require('./build-professions.cjs').plan().map(t => t.name);
 const packages = [path.join(assistants, 'assistant-base'), gardener, ...templates.map(name => path.join(assistants, name))];
@@ -45,6 +48,8 @@ for (const folder of packages) {
 if (!composition) {
   // Resolve dependencies in both CommonJS and ESM without modifying the workspace manifests.
   fs.symlinkSync(path.join(garden, 'node_modules'), path.resolve('node_modules'), 'junction');
+} else if (complete) {
+  execFileSync(process.execPath, ['--test', 'tests/smoke/complete-answers.test.cjs'], {cwd: gardener, stdio: 'inherit', env: {...process.env, CADENCE_COMPLETE: 'full'}});
 } else if (scrum) {
   const agentic = path.join(scrum, 'agentic-scrum');
   execFileSync(process.execPath, [path.join(agentic, 'scripts/compose-check.cjs'), garden], {stdio: 'inherit'});

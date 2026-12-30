@@ -33,13 +33,14 @@ jobs:
   test-windows:
     runs-on: windows-latest
     steps:
-      # The default TEMP holds a short name (RUNNER~1), and tests compare full paths.
+      # The default TEMP holds a short name (RUNNER~1), and tests compare full paths. The folder is on C:,
+      # because only that volume makes short names, and one test is about them.
       - name: Use a temporary folder with its full name
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/tests"
-          echo "TEMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
-          echo "TMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
+          mkdir -p /c/cadence-tests
+          echo 'TEMP=C:\cadence-tests' >> "$GITHUB_ENV"
+          echo 'TMP=C:\cadence-tests' >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -51,6 +52,31 @@ jobs:
       - name: Install dependencies from the packed sources
         run: node scripts/ci-prepare.cjs
       - run: npm test
+      # Two tests compare the hook with the real starter of Volta. The other steps do not see it: its folder is not in their PATH.
+      - name: Install Volta for the tests that need the real one
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'volta.msi'
+          Invoke-WebRequest 'https://github.com/volta-cli/volta/releases/download/v2.0.2/volta-2.0.2-windows-x86_64.msi' -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '104BF5518177990E4C4DE78097CAA747EB8F64E1149BFDFA9106F4A3D3E5F10B') { throw 'The file of Volta is not the expected one' }
+          $setup = Start-Process msiexec -ArgumentList '/i', "`"$file`"", '/qn', '/norestart' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "msiexec ended with $($setup.ExitCode)" }
+          & "$env:ProgramFiles\Volta\volta.exe" install node@22
+          if ($LASTEXITCODE -ne 0) { throw 'Volta installed no Node.js' }
+      - run: npm run test:sets
+        working-directory: packages/assistant-base
+
+  # The sets of Assistant Base on the other system; test-windows runs them on Windows.
+  sets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - run: npm run test:sets
         working-directory: packages/assistant-base
 
@@ -101,3 +127,87 @@ jobs:
       - name: Check the installed Scrum team and run both smoke suites
         working-directory: peers/agentic-scrum
         run: node ../../scripts/ci-prepare.cjs --scrum --composition
+
+  # The same on Windows.
+  scrum-windows:
+    runs-on: windows-latest
+    steps:
+      # The default TEMP holds a short name (RUNNER~1), and tests compare full paths.
+      - name: Use a temporary folder with its full name
+        shell: bash
+        run: |
+          mkdir -p /c/cadence-tests
+          echo 'TEMP=C:\cadence-tests' >> "$GITHUB_ENV"
+          echo 'TMP=C:\cadence-tests' >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # A coordinated change uses one branch name in both repositories; else main.
+      - name: Pick the matching branch of Cadence Scrum
+        id: process
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          ref=main
+          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Cadence Scrum: $ref"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: cadence-garden/agentic-scrum
+          ref: ${{ steps.process.outputs.ref }}
+          path: peers/agentic-scrum
+          persist-credentials: false
+      - name: Put Scrum Base into the process packages
+        working-directory: peers/agentic-scrum
+        run: npm run build
+      - run: python -m pip install --disable-pip-version-check pyyaml==6.0.3
+      - name: Check the installed Scrum team and run both smoke suites
+        working-directory: peers/agentic-scrum
+        run: node ../../scripts/ci-prepare.cjs --scrum --composition
+
+  # The full form of the test of complete answers, in parts side by side. The number of parts is the length of the list.
+  complete-answers:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # A coordinated change uses one branch name in both repositories; else main.
+      - name: Pick the matching branch of Cadence Scrum
+        id: process
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          ref=main
+          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Cadence Scrum: $ref"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: cadence-garden/agentic-scrum
+          ref: ${{ steps.process.outputs.ref }}
+          path: peers/agentic-scrum
+          persist-credentials: false
+      - name: Put Scrum Base into the process packages
+        working-directory: peers/agentic-scrum
+        run: npm run build
+      - name: Walk every task, moment and context of this part
+        working-directory: peers/agentic-scrum
+        env:
+          CADENCE_COMPLETE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: node ../../scripts/ci-prepare.cjs --scrum --complete
