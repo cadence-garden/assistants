@@ -26,6 +26,7 @@
     "guard",
     "layer",
     "custom",
+    "docs",
     "migration-records.json",
     "README.md",
     "LICENSE",
