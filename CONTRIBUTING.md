@@ -27,12 +27,17 @@ npm run build                 # regenerate the templates and the generated parts
 npm test                      # all package tests, the Publisher checks, the composition
 ```
 
-CI runs these tests on every pull request, on Linux and Windows. It also checks
+CI runs these tests on Linux and Windows. It also checks
 identity, licences, checksums and the packed content, and tries the Gardener in a
 fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). You need to run
-nothing on your own computer: CI runs every test of this repository, also the slow ones. A change
-that needs both repositories uses the same branch name in each of them; CI then tries
-the two branches together.
+nothing on your own computer: CI runs every test of this repository, also the slow ones. A pull
+request runs the jobs that its changes touch, and the page of the run names what is left out;
+`main` runs everything (`scripts/ci-plan.cjs`). The required jobs always run; `test-windows` and `scrum`
+stand for the jobs that may be left out (`scripts/ci-gate.cjs`).
+
+A change that needs both repositories uses the same branch name in each of them; CI then tries
+the two branches together (`scripts/pick-pair.cjs`). Merge the one here first and the other right
+after it. In between, `main` is still tested with the branch of the other side.
 
 ## Work with the Gardener
 

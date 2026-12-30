@@ -9,6 +9,43 @@ env:
   CADENCE_REQUIRE_BASE: '1'
 
 jobs:
+  # A pull request runs the jobs that its changes touch; main runs all. If this job fails, all of them run.
+  # The rule of main asks for test, composition, test-windows and scrum. These four always run; the last two
+  # stand for the jobs that the plan may leave out.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      pair: ${{ steps.pair.outputs.commit }}
+      windows: ${{ steps.plan.outputs.windows }}
+      sets: ${{ steps.plan.outputs.sets }}
+      scrum-linux: ${{ steps.plan.outputs.scrum-linux }}
+      scrum-windows: ${{ steps.plan.outputs.scrum-windows }}
+      complete-answers: ${{ steps.plan.outputs.complete-answers }}
+      new-project: ${{ steps.plan.outputs.new-project }}
+      release-rehearsal: ${{ steps.plan.outputs.release-rehearsal }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Choose the jobs and name what is left out
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then node scripts/ci-plan.cjs since "$BASE"; else node scripts/ci-plan.cjs all; fi
+      # A coordinated change uses one branch name in both repositories; else main.
+      - name: Pick the matching commit of Cadence Scrum
+        id: pair
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: node scripts/pick-pair.cjs cadence-garden/agentic-scrum
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -30,7 +67,9 @@ jobs:
         run: node scripts/ci-prepare.cjs
       - run: npm test
 
-  test-windows:
+  windows:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.windows != 'false' }}
     runs-on: windows-latest
     steps:
       # The default TEMP holds a short name (RUNNER~1), and tests compare full paths. The folder is on C:,
@@ -66,8 +105,10 @@ jobs:
       - run: npm run test:sets
         working-directory: packages/assistant-base
 
-  # The sets of Assistant Base on the other system; test-windows runs them on Windows.
+  # The sets of Assistant Base on the other system; the job windows runs them on Windows.
   sets:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.sets != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -95,7 +136,9 @@ jobs:
         run: node scripts/ci-prepare.cjs --composition
 
   # The other half of a change: this repository with Cadence Scrum, and the smoke tests of both.
-  scrum:
+  scrum-linux:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.scrum-linux != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -105,21 +148,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # A coordinated change uses one branch name in both repositories; else main.
-      - name: Pick the matching branch of Cadence Scrum
-        id: process
-        shell: bash
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          ref=main
-          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Cadence Scrum: $ref"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: cadence-garden/agentic-scrum
-          ref: ${{ steps.process.outputs.ref }}
+          ref: ${{ needs.plan.outputs.pair }}
           path: peers/agentic-scrum
           persist-credentials: false
       - name: Put Scrum Base into the process packages
@@ -131,6 +163,8 @@ jobs:
 
   # The same on Windows.
   scrum-windows:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.scrum-windows != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -148,21 +182,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # A coordinated change uses one branch name in both repositories; else main.
-      - name: Pick the matching branch of Cadence Scrum
-        id: process
-        shell: bash
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          ref=main
-          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Cadence Scrum: $ref"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: cadence-garden/agentic-scrum
-          ref: ${{ steps.process.outputs.ref }}
+          ref: ${{ needs.plan.outputs.pair }}
           path: peers/agentic-scrum
           persist-credentials: false
       - name: Put Scrum Base into the process packages
@@ -175,6 +198,8 @@ jobs:
 
   # The full form of the test of complete answers, in parts side by side. The number of parts is the length of the list.
   complete-answers:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.complete-answers != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -189,21 +214,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # A coordinated change uses one branch name in both repositories; else main.
-      - name: Pick the matching branch of Cadence Scrum
-        id: process
-        shell: bash
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          ref=main
-          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Cadence Scrum: $ref"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: cadence-garden/agentic-scrum
-          ref: ${{ steps.process.outputs.ref }}
+          ref: ${{ needs.plan.outputs.pair }}
           path: peers/agentic-scrum
           persist-credentials: false
       - name: Put Scrum Base into the process packages
@@ -217,6 +231,8 @@ jobs:
 
   # Before a release: do the instructions of the last release still make a project that works, once the new packages are out?
   new-project:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.new-project != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -242,21 +258,10 @@ jobs:
           node-version: 22
       - run: python -m pip install --disable-pip-version-check pyyaml==6.0.3
         if: runner.os == 'Windows'
-      # A coordinated change uses one branch name in both repositories; else main.
-      - name: Pick the matching branch of Cadence Scrum
-        id: process
-        shell: bash
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          ref=main
-          if [ -n "$HEAD_REF" ] && git ls-remote --exit-code --heads https://github.com/cadence-garden/agentic-scrum.git "refs/heads/$HEAD_REF" >/dev/null; then ref="$HEAD_REF"; fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "Cadence Scrum: $ref"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: cadence-garden/agentic-scrum
-          ref: ${{ steps.process.outputs.ref }}
+          ref: ${{ needs.plan.outputs.pair }}
           path: peers/agentic-scrum
           persist-credentials: false
       - name: Put Scrum Base into the process packages
@@ -267,6 +272,8 @@ jobs:
 
   # Before a release: its whole way for every package, into a registry on the runner. Nothing is published.
   release-rehearsal:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.release-rehearsal != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -278,3 +285,33 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/release-rehearsal.cjs
+
+  test-windows:
+    needs: [plan, windows, sets]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Every planned job is green
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-gate.cjs
+
+  scrum:
+    needs: [plan, scrum-linux, scrum-windows, complete-answers, new-project, release-rehearsal]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Every planned job is green
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci-gate.cjs
