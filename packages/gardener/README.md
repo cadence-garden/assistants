@@ -1,10 +1,64 @@
 # Gardener
 
 Gardener is your main assistant. You work through it: it is the intermediary, the owner of the
-outcome, and the one you trust with every change AI makes in your project. Install it and ask
-it what it can do.
+outcome, and the one you trust with every change AI makes in your project. The next part
+shows how you work with it; [Install](#install) comes after it.
 
 Gardener is part of [Cadence](https://github.com/cadence-garden).
+
+## Working with the Gardener
+
+### What it is
+
+One assistant that you tell what you want, in your own words. It runs inside your AI coding
+assistant, such as Claude Code, once it is [installed](#install). It finds the way, does the work or
+hands parts to helpers, checks the result and answers for it. You need no commands and need not know
+which helper does what. A quick question it simply answers.
+
+### How it works
+
+1. **Give it a task.** Open the project's folder in your AI coding assistant and say what you want
+   to have in the end, and what must not happen. For example:
+
+   > Read our README as a newcomer would. Correct what is wrong or unclear, show me what you
+   > changed, and publish nothing.
+
+2. **It looks first,** in your files and earlier decisions, and then begins. It decides technical
+   details itself, and whatever can be undone. It tells you what it chose and how to undo it.
+3. **Follow it, if you like.** Ask "What is open?" at any time. You can add something, change the
+   order or say stop.
+4. **Get it back.** You receive the result first, then what was checked and what was not. For the
+   example: the corrected README in your folder, the list of changes, and nothing published.
+5. **Say what is not right,** in the same chat. It corrects the work and checks it again.
+
+For several tasks side by side, see [Hubs and lanes](docs/hubs-and-lanes.md).
+
+### Critical points
+
+- **It asks you only for five things:** a decision that no rule settles and that is hard to undo; a
+  fact it can find nowhere; something only you can do, such as a sign-in or a payment; a step that
+  is final or reaches other people, such as deleting without a backup, sending or publishing; and a
+  change to the rules that protect you from its mistakes.
+- **It asks once, and goes on with the rest.** Only the step that needs your answer waits. Ask "What
+  is waiting for me?" to see the open questions.
+- **A yes covers what it names.** A yes to one release is not a yes to the next. To allow a whole
+  kind of work for good, say so and have it written down.
+- **Helpers ask the Gardener, not you.** Give your answers and wishes to the Gardener.
+- **Only one assistant, the Publisher, writes to the outside,** such as to GitHub. The Gardener
+  hands it the finished text or change.
+- **Most of this is instruction, not a lock.** An assistant can make a mistake. A part can be
+  enforced in Claude Code by [hooks](#hooks), small checks that run before an action. They work only
+  after you have agreed to register them, and they do not catch everything.
+- **A new chat does not know the old one.** The Gardener is told to keep open tasks in
+  `.cadence/work-plan.md`. For something important, ask it to write it down there.
+
+### Read on
+
+- [Install](#install) and [Add an extension](#add-an-extension)
+- [Your own rules for an assistant](#your-own-rules-for-an-assistant): how it shall work from now on
+- [Questions from delegates](#questions-from-delegates) (helpers) and [Hooks](#hooks): the technical
+  detail
+- [Unattended runs](#unattended-runs): when nobody is there to answer
 
 ## Install
 
