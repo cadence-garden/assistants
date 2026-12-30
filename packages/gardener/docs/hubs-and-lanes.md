@@ -5,8 +5,9 @@ feature that you switch on.
 
 ## What it is
 
-- A **hub** is a lasting chat with the Gardener, for one kind of work or one product. There the Gardener
-  decides, hands out work and collects the results; the chat stays short. You talk to the hub.
+- A **hub** is a lasting chat with the Gardener, for one kind of work or one product. There the
+  Gardener decides, hands out work and collects the results; the chat stays short. You talk to the
+  hub.
 - A **lane** is a short-lived helper for one bounded task, in a chat of its own or in the
   background. It does the task, returns the result to its hub and is closed.
 
@@ -44,8 +45,8 @@ Say you look after a website, and three things are due: new texts, a price table
   describe what you want, as in step 1.
 - **The Gardener does not open chats by itself.** The app you use does that, if it can. If it
   cannot, the hub does the tasks one after the other, or you open a chat and give it the brief.
-- **A lane has no more rights than its hub,** and what the hub may not do, it may not have a lane
-  do.
+- **A lane should have no more rights than its hub:** what the hub may not do, it may not have a
+  lane do. This too is a rule for the assistants.
 
 ## Read on
 
