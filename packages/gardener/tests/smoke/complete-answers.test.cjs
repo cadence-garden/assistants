@@ -27,7 +27,7 @@ const at = file => import(pathToFileURL(path.join(root, 'node_modules', '@cadenc
 const cache = new Map();
 const run = (command, mode = {}) => {
   const id = JSON.stringify([command, mode]);
-  if (!cache.has(id)) cache.set(id, pool.ask(command.split(' '), mode).then(({stdout}) => { let json; try { json = JSON.parse(stdout); } catch { json = {ok: false, error: 'no JSON: ' + stdout.slice(0, 200)}; } return {size: stdout.length, json}; }));
+  if (!cache.has(id)) cache.set(id, pool.ask(command.split(' '), mode).then(({stdout}) => { let json; try { json = JSON.parse(stdout); } catch { json = {ok: false, broken: true, error: 'no JSON: ' + stdout.slice(0, 200)}; } return {size: stdout.length, json}; }));
   return cache.get(id);
 };
 const COMMAND = /(?:cadence-gardener|npm run gardener --) ((?:role|conduct)\b[^\n`"()]*?)(?=[.,:]?(?:\s[A-Z(]|$|\n|, for example))/;
@@ -69,10 +69,19 @@ test.before(async () => {
 
 test.after(() => pool?.close());
 
-test('K0 the processes that stay answer as the real command does', {skip: off}, async () => {
+test('K0 the processes that stay answer as the real command does', {skip: off}, async t => {
   const role = plant ? plant.roles().find(r => r.contextual?.contextMap && !r.callers?.length).id : 'gardener', test = {CADENCE_EXECUTION_MODE: 'test', CADENCE_TEST_RUN: 'k0'};
   const offered = command((await run('role ' + role)).json.task_commands?.[0] || '');
   const calls = [['roles'], ['role gardener'], ['role ' + role], ...(offered ? [[offered], [offered, test]] : []), ['role ' + role, test], ['conduct', test], ['conduct --catalog', test], ['role no-such-role'], ['role ' + role + ' --operation no-such-task'], ['role ' + role]];
+  // The forms that K1 and K2 use most: a moment, contexts, the whole answer, a caller, and the next part of a long answer.
+  const w = await walk('role ' + role), closed = plant?.roles().find(r => r.callers?.length), forms = ['conduct --contexts request.receive,work.start', 'conduct --contexts request.receive,work.start --full', 'role ' + role + ' --full'];
+  if (w.names?.length) forms.push(w.text(w.names[0]));
+  if (closed) forms.push('role ' + closed.id, `role ${closed.id} --caller ${closed.callers[0]}`);
+  calls.push(...forms.map(line => [line, test]));
+  const nextParts = (await Promise.all([...cache.values()])).flatMap(({json}) => [json.first, json.last]).map(l => / run: (?:.*?)(?:cadence-gardener|npm run gardener --) ((?:role|conduct) .*--from \d.*)$/.exec(l || '')?.[1].trim()).filter(Boolean);
+  calls.push([nextParts[0] || `role ${role} --from 2`]);
+  for (const flag of ['--contexts', '--full', '--from', ...(plant ? ['--text', '--caller'] : [])]) assert.ok(calls.some(([line]) => line.includes(' ' + flag)), 'K0 has no call with ' + flag);
+  t.diagnostic(`${calls.length} calls compared; the next part of an answer: ${nextParts[0] || 'no answer had one, so --from 2 was asked'}`);
   for (const [line, mode = {}] of calls) {
     const real = await new Promise(end => execFile(process.execPath, [commandFile(root), ...line.split(' ')], {cwd: root, env: {...env, ...mode}, maxBuffer: 1 << 27, windowsHide: true}, (error, stdout) => end({stdout, status: error ? error.code : 0})));
     assert.deepStrictEqual(await pool.ask(line.split(' '), mode), real, line);
@@ -149,16 +158,17 @@ test('K1 every offered task brings or names each text that it rests on', {skip: 
 
 test('K2 `conduct` brings or names every text that it selected', {skip: off || !full && 'only with CADENCE_COMPLETE=full'}, async t => {
   const index = (await run('conduct --catalog')).json, triggers = [...new Set(JSON.stringify(index.catalog ?? index).match(/"triggers":\[[^\]]*\]/g)?.flatMap(x => JSON.parse(x.slice(11))) || [])], faults = [];
-  let tried = 0;
+  let tried = 0; const refused = [];
   await inParallel(mine([['request.receive', 'work.start'], ...triggers.map(x => [x])]), async contexts => {
-    const start = 'conduct --contexts ' + contexts.join(','), all = await run(start + ' --full'); if (all.json.ok === false) return; tried++;
+    const start = 'conduct --contexts ' + contexts.join(','), all = await run(start + ' --full'); if (all.json.broken) return faults.push(start + ' --full: ' + all.json.error); if (all.json.ok === false) return refused.push(`${start}: ${all.json.error}`); tried++;
     const w = await walk(start); if (w.error) return faults.push(start + ': ' + w.error);
     const got = new Set(w.texts.keys()); for (const n of w.names) for (const f of (await moment(w, n)).keys()) got.add(f);
     for (const n of w.names) { const direct = await run(w.text(n)); for (const f of direct.json.read_files || []) got.add(norm(f.replace(/ \(\d+ characters\)$/, ''))); }
     for (const f of w.first.read_files || []) got.add(norm(f.replace(/ \(\d+ characters\)$/, '')));
     for (const r of all.json.resources || []) if (!got.has(path.normalize(r.absolute ?? norm(r.path)))) faults.push(`${start}: not here and not named: ${r.path}`);
   });
-  t.diagnostic(`part ${part}/${parts}: ${tried} of ${triggers.length + 1} contexts`);
+  t.diagnostic(`part ${part}/${parts}: ${tried} contexts walked, ${refused.length} refused by the command, of ${triggers.length + 1} in all`);
+  for (const line of refused) t.diagnostic('refused: ' + line);
   assert.ok(triggers.length > 5, triggers.length + ' contexts in the catalog');
   assert.deepStrictEqual(faults.sort(), []);
 });

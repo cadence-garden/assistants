@@ -69,6 +69,7 @@ jobs:
   # The sets of Assistant Base on the other system; test-windows runs them on Windows.
   sets:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -131,6 +132,7 @@ jobs:
   # The same on Windows.
   scrum-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       # The default TEMP holds a short name (RUNNER~1), and tests compare full paths.
       - name: Use a temporary folder with its full name
@@ -178,6 +180,7 @@ jobs:
       matrix:
         part: [1, 2, 3, 4]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
