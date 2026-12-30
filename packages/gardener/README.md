@@ -42,9 +42,9 @@ For several tasks side by side, see [Hubs and lanes](docs/hubs-and-lanes.md).
   is waiting for me?" to see the open questions.
 - **A yes covers what it names.** A yes to one release is not a yes to the next. To allow a whole
   kind of work for good, say so and have it written down.
-- **Helpers ask the Gardener, not you.** Give your answers and wishes to the Gardener.
-- **Only one assistant, the Publisher, writes to the outside,** such as to GitHub. The Gardener
-  hands it the finished text or change.
+- **Helpers should ask the Gardener, not you.** Give your answers and wishes to the Gardener.
+- **Only one assistant, the Publisher, should write to the outside,** such as to GitHub. The
+  Gardener hands it the finished text or change.
 - **Most of this is instruction, not a lock.** An assistant can make a mistake. A part can be
   enforced in Claude Code by [hooks](#hooks), small checks that run before an action. They work only
   after you have agreed to register them. The one that keeps other assistants from writing to the
