@@ -557,6 +557,12 @@ export function askInChat(root,card,words,at){
 }
 // Every asker that the answer to this entry reaches too. `records`: the ledger.
 export const linkedAskers=(records,entry)=>!entry.questionCard?[]:records.flatMap(record=>(record.history||[]).filter(h=>h.linkedTo?.request_id===entry.questionCard.request_id&&h.holder===entry.holder).map(h=>({requestId:record.requestId,record,entry:h})));
+// The linked askers that a crash left without the saved answer. The answer's own line names whom it was given
+// to: who linked later, whose question was closed or whose task ended does not get it by a repetition.
+export function lackingAskers(record,entry,askers){
+ const {answer}=entry.questionCard,line=record.history.findLast(h=>['answer','answer-revision'].includes(h.kind)&&h.question===entry.id&&h.revision===answer?.revision);
+ return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
+}
 // Who may answer this entry: `personOnly`, `put` (the person was asked and it counts), and the refusal
 // of `given`. It reads only; the proof that a card takes over is set on copies.
 export function personCheck(root,records,record,entry,given){
@@ -627,18 +633,22 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
 
  if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  const current=card.answer;
- const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id},card.answer_history);
+ const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id},[...(card.answers_before||[]),...(card.answer_history||[])]);
  if(old?.refusal)return old.refusal;
  const kept=card.answer_notes||[],unsaved=old?[...(text(note)&&!kept.some(n=>n.note===note)?['note']:[]),...((incoming?.answer_notes||[]).some(n=>!kept.some(m=>sameContent(m,n)))?['answer_notes']:[])]:[];
  const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes "${current?.revision}".`,{requestId,request_id:card.request_id,next_revision:current?.revision+1});
  if(other)return other;
  // A crash between two files can leave a linked asker without the answer: the repetition brings it there.
- const behind=old?askers.filter(({ent})=>!sameContent(ent.questionCard.answer,current)):[];
+ const behind=old?lackingAskers(record,entry,askers.map(a=>({...a,record:a.rec,entry:a.ent}))):[];
  if(old&&!behind.length)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
  const notes=[...(card.answer_notes||[])];for(const n of incoming?.answer_notes||[])if(!notes.some(m=>JSON.stringify(m)===JSON.stringify(n)))notes.push(n);
  const holder=record.ticket.caller;
  if(!old)notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
- const next=old?card:{...card,answer:{...given,text:plain},answer_notes:notes,...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
+ // Earlier answers that never came here: the card from above names them. Kept apart from the history of this
+ // card, because nobody here acted on them. One that arrives late is then known as replaced.
+ const before=[...(card.answers_before||[])],known=a=>[...before,...(card.answer_history||[]),current].some(b=>b&&b.revision===a.revision&&!changes(a,b));
+ for(const a of [incoming?.answers_before,incoming?.answer_history].flat())if(Number.isInteger(a?.revision)&&a.revision<given.revision&&!known(a))before.push(a);
+ const next=old?card:{...card,answer:{...given,text:plain},answer_notes:notes,...(before.length?{answers_before:before}:{}),...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
  const deliveries=[],apply=(rec,ent,cardValue)=>{
   ent.questionCard=cardValue;
   const open=assignmentState(rec).openQuestion,resumes=Boolean(open&&open.eventId===ent.id);
@@ -647,7 +657,7 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   const to=answerTarget(rec,ent);
   deliveries.push({to,requestId:rec.requestId,question:ent.id,request_id:cardValue.request_id,revision:given.revision,resumed:resumes,relay:{to,requestId:rec.requestId,question:ent.id,answer:plain,questionCard:cardValue}});
  };
- if(!old)apply(record,entry,next);
+ if(!old){apply(record,entry,next);if(askers.length)record.history.at(-1).askers=askers.map(({rec,ent})=>({requestId:rec.requestId,question:ent.id}));}
  // Every linked asker (same dedup_key or linked by judgement at this holder) gets every revision.
  for(const {rec,ent} of old?behind:askers)apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
  const writes=[...new Set(saveAssignments(root,[...records.values()]))];

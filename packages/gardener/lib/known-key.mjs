@@ -9,7 +9,7 @@ export const sameContent=(a,b)=>JSON.stringify(plain(a))===JSON.stringify(plain(
 export const differing=(saved,now,fields)=>fields.filter(k=>given(now?.[k])&&!sameContent(saved?.[k],now[k]));
 
 // What a holder writes on a question card while it holds it. All else is the asker's.
-const HELD=new Set(['chain','additions','callback','answer','answer_notes','answer_history','human_escalation','asked_in_chat','closure','linked_askers']);
+const HELD=new Set(['chain','additions','callback','answer','answer_notes','answer_history','answers_before','human_escalation','asked_in_chat','closure','linked_askers']);
 export const cardDiffering=(saved,now)=>!saved?['questionCard']:differing(saved,now,Object.keys(now).filter(k=>!HELD.has(k))).map(k=>'questionCard.'+k);
 
 // null: a repetition. Else the refusal; `way` says how the new content can be saved.

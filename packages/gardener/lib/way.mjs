@@ -7,7 +7,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {projectRoot,readPath,stat} from './files.mjs';
 import {ANSWER_LIMIT} from './readable.mjs';
 import {openParked} from './unattended.mjs';
-import {CHAIN_OF_COMMAND,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,limitLine,linkedAskers,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
+import {CHAIN_OF_COMMAND,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,lackingAskers,limitLine,linkedAskers,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
 export {delegateTask,confirmQueued,recordEvent,escalateToHuman} from './assignment.mjs';
 
 const PERSON='the person',CALLER='Gardener',PLAN='.cadence/work-plan.md';
@@ -277,13 +277,16 @@ function answerPerson({root,now,form}){
  };
  if(!faults.length&&saved?.revision&&saved.decided_by===PERSON&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1)){
   // Saved already. A linked asker that a crash left without it gets it now.
-  if(linkedAskers(records,entry).every(l=>l.entry.questionCard.answer?.revision===saved.revision))return deliver(record,[]);
+  if(!entry.questionCard.answer||!lackingAskers(record,entry,linkedAskers(records,entry)).length)return deliver(record,[]);
   const rest=relayAnswer({project:root,requestId,question,at:now,cardAnswer:saved});
   return rest.ok?deliver(checkedAssignment(root,requestId).record,relative(root,rest.writes),rest):notOpen(rest.detail??rest.status);
  }
  if(state.closed)return notOpen('a question of a task that is not closed.');
  if(saved&&replaces!==saved.revision){
-  suggested=saved.revision;faults.unshift(fault('replaces',saved.text??saved.decided_by,`this question has a saved answer. To replace it, send this form with "replaces": ${saved.revision}`));
+  const earlier=entry.questionCard.answer_history?.findLast(a=>a.decided_by===PERSON&&a.text===words);
+  // Words that were replaced already: the form comes back without the number, so that sending it again saves nothing.
+  if(earlier&&saved.text!==words)faults.unshift(fault('replaces',saved.text??saved.decided_by,`these words were answer ${earlier.revision}, and answer ${saved.revision} has replaced them. If they only arrived late, leave it. Only if the person went back to them, add "replaces": ${saved.revision}`));
+  else{suggested=saved.revision;faults.unshift(fault('replaces',saved.text??saved.decided_by,`this question has a saved answer. To replace it, send this form with "replaces": ${saved.revision}`));}
  }else if(!saved&&replaces!==undefined&&!bad('replaces'))add('replaces',replaces,'no such field: this question has no saved answer yet');
  if(!saved&&!open.includes(entry))return notOpen('an open question.');
  const revision=(saved?.revision??0)+1,cardAnswer={text:words,reading,decided_by:PERSON,level:'red',basis:'the words of the person in the chat',authority_source:PERSON,...undo,answered_at:now,revision,...(revision>1?{supersedes:String(revision-1)}:{})};

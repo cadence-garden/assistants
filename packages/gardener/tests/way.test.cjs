@@ -300,3 +300,47 @@ test('a linked asker that a crash left without the answer gets it by a repetitio
   const kept=g.files();assert.equal(g.way(form).code,0);assert.equal(g.files(),kept);
  }
 });
+
+test('a repeated answer goes only to an open question that was linked when the answer was given',{skip:needBase},async t=>{
+ const link=(g,task,m)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id:task+'-q',question:`And ${task}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked',JSON.stringify(r).slice(0,300));};
+ const of=(g,task)=>g.api.readAssignment(g.root,task).history.find(h=>h.id===task+'-q').questionCard;
+ const give=(g,more={})=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(5),cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(5),revision:1,...more}}));
+ // A yellow answer waits for the person, so the question is still open, and somebody links meanwhile.
+ const g=await garden(t);g.task('page');g.task('late');g.ask('page','q',false);
+ const bindings={attention_mark:{red:'please',yellow:'look',clear:'none'}};
+ assert.equal(give(g,{level:'yellow'}).code,0);
+ const put=g.run('assignment-escalate','--spec',g.put('form.json',{requestId:'page',question:'q',level:'yellow',at:at(6),item:'item-1',bindings,receipt:{publisher_receipt:'R1',readback:{item:'item-1',mark:'look'}}}));assert.equal(put.code,0,JSON.stringify(put.j).slice(0,300));
+ link(g,'late',7);const kept=g.files();
+ const again=give(g,{level:'yellow'});assert.deepEqual([again.code,again.j.status],[0,'duplicate-ignored']);assert.equal(g.files(),kept);assert.equal(of(g,'late').answer,undefined);
+ // After a crash: one question was closed, one task was cancelled, one is still open.
+ const h=await garden(t);h.task('page');h.ask('page','q',false);const tasks=['closed','ended','open'];
+ for(const task of tasks){h.task(task);link(h,task,2);}
+ const saved=tasks.map(task=>{const file=path.join(h.root,h.api.recordPath(task));return [file,fs.readFileSync(file,'utf8')];});
+ assert.equal(give(h).code,0);for(const [file,text] of saved)fs.writeFileSync(file,text);
+ assert.equal(h.run('assignment-close','--spec',h.put('form.json',{requestId:'closed',question:'closed-q',state:'closed-unanswered',reason:'not needed',at:at(6)})).code,0);
+ assert.equal(h.api.recordEvent({project:h.root,requestId:'ended',event:{id:'end',event:'cancelled',requestId:'ended',evidence:'message 9',at:at(6)}}).ok,true);
+ const r=give(h);assert.deepEqual([r.code,r.j.status,r.j.linked?.map(l=>l.requestId)],[0,'linked-askers-completed',['open']],JSON.stringify(r.j).slice(0,300));
+ assert.deepEqual(tasks.map(task=>of(h,task).answer?.text),[undefined,undefined,'Yes.']);
+});
+
+test('below another Gardener: answer 1 that arrives after answer 2 is known as replaced',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page',{parent:{requestId:'all',link:'chat/top'}});g.ask('page','q',false);
+ const own=g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard;
+ const first={text:'Blue.',decided_by:'Top Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'repaint',answered_at:at(3),revision:1},second={...first,text:'Red.',answered_at:at(4),revision:2,supersedes:'1'};
+ const down=(answer,more)=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(6),questionCard:{...own,answer,...more}}));
+ const two=down(second,{answer_history:[first]});assert.equal(two.code,0,JSON.stringify(two.j).slice(0,300));
+ assert.doesNotMatch(JSON.stringify(two.j.apply??''),/repaint/,'nobody here acted on answer 1');
+ const kept=g.files(),one=down(first);assert.deepEqual([one.code,one.j.reason,one.j.earlier_revision,one.j.next_revision],[1,'answer-replaced-before',1,undefined],JSON.stringify(one.j).slice(0,300));assert.equal(g.files(),kept);
+ assert.equal(down(second,{answer_history:[first]}).j.status,'duplicate-ignored');
+});
+
+test('way: words that were replaced are named so, and the form sent again saves nothing',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',false);
+ const form=(words,more={})=>({kind:'answer',requestId:'page',question:'q',words,reading:'So.',how_to_undo:null,...more});
+ assert.equal(g.way(form('Blue.')).code,0);assert.equal(g.way(form('Red.',{replaces:1})).code,0);
+ const kept=g.files(),r=g.way(form('Blue.'));assert.equal(r.code,1);assert.match(JSON.stringify(r.j),/these words were answer 1, and answer 2 has replaced them/);assert.equal(r.j.form.replaces,undefined);
+ assert.equal(g.way(r.j.form).code,1);assert.equal(g.files(),kept);
+ assert.equal(g.way(form('Green.')).j.form.replaces,2,'new words still get the number');
+ assert.equal(g.way(form('Blue.',{replaces:2})).code,0,'the person went back to it');
+});
