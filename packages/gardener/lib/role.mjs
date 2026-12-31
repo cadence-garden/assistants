@@ -34,6 +34,8 @@ export function ownRoleIds(dir=packageDir){
 // above. A folder counts with its context-map.json. The ID of an installed role is refused: that role
 // stays what it is, and `doctor` names the folder.
 export const CUSTOM='.cadence/custom',PROJECT='project';
+// Names of roles are compared as people write them ("Instance CRUD", "InstanceCRUD Assistant").
+export const roleKey=name=>String(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'').replace(/(?<=.)assistant$/,'');
 export const customDir=root=>path.join(root,...CUSTOM.split('/'));
 // `plant` is null when the installed package is damaged: then nobody knows which IDs are taken, and no
 // folder of the project may pass for an installed role. The check of the package names the damage.

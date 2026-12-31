@@ -363,3 +363,27 @@ test('an answer from before the rule stays readable, and its record can still be
  asked(g.api.recordEvent({project:g.project,requestId:'a',event:{id:'s',event:'started',requestId:'a',evidence:'message 3',at:at(4)}}));
  assert.equal(cardOf(g,'a').answer.decided_by,'Gardener');
 });
+
+// a/q is an ordinary question, b/b1 is linked to it, and only the copy of b1 at the owner of the area says
+// that the person decides.
+async function redElsewhere(t){
+ const g=await garden(t,['a','b']),{api,project}=g;
+ const ticket={requestId:'d',correlationId:'b',caller:'Docs',outcome:'Keep the docs',criteria:['Kept'],scope:'docs/',authority:'Write docs/',returnRoute:'chat/lead',recipient:'Keeper',parentAddress:'chat/lead',chainOfCommand:api.CHAIN_OF_COMMAND};
+ const handed=api.delegateTask({project,ticket});assert.equal(handed.ok,true,JSON.stringify(handed).slice(0,300));
+ assert.equal(api.confirmQueued({project,requestId:'d',receiver:'Keeper',assignment:'chat/docs',confirmedAt:at(0),evidence:'message 1'}).ok,true);
+ const first=g.card('a','q',false),card=g.card('b','b1',false,{dedup_key:'other',question:'May the price be shown today?',area:'docs/'});asked(g.ask('a','q',1,first));
+ assert.equal(g.ask('b','b1',2,card,{linkTo:{request_id:first.request_id,reason:'the same matter'}}).status,'linked');
+ const hop=api.forwardAreaHop({project,requestId:'b',question:'b1',owner:'Docs',at:at(3)});assert.equal(hop.status,'area-hop');
+ const {event}=hop.handoff;asked(api.recordEvent({project,requestId:'d',event:{...event,id:'b1',requestId:'d',evidence:'message 3',at:at(3),questionCard:{...event.questionCard,red_reason:'external'}}}));
+ return g;
+}
+for(const form of ['plain','full'])test(`the ${form} form reaches no linked question that only another copy marks as the person's`,{skip:needBase},async t=>{
+ const g=await redElsewhere(t);
+ if(form==='plain')refused(g,()=>g.plain('b','b1',4));
+ refused(g,()=>g[form]('a','q',4));assert.equal(g.open('a'),true);assert.equal(g.open('b'),true);
+ // The way out: the owner of the area asks the person, and their answer settles both.
+ assert.equal(g.escalate('d','b1',5).status,'escalated-to-human');
+ refused(g,()=>g[form]('a','q',6));
+ const r=g.person('a','q',6);assert.equal(r.status,'answer-relayed',JSON.stringify(r).slice(0,300));
+ assert.deepEqual([g.open('a'),g.open('b')],[false,false]);
+});

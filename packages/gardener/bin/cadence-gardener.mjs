@@ -39,7 +39,7 @@ import {plantState,plantDrift} from '../lib/plant-state.mjs';
 import {effectivePreferences,gardenCopy,receivePreferences} from '../lib/preferences.mjs';
 import {delegateMarker,delegateTask,chooseRecipient,confirmQueued,recordEvent,relayAnswer,trackedState,rebuildState,forwardAreaHop,resumeOnStub,escalateToHuman,listOpenQuestionCards,clearHumanMark,closeQuestionCard,getQuestionCard,recordBreach,replacementTicket,limitLine} from '../lib/assignment.mjs';
 import {verifyResult,recordCommentLink,requestRevision,answerAcceptanceQuestion} from '../lib/acceptance.mjs';
-import {file as roleFile,ownRoleIds,installedRoleIds,customRoleIds,customDir,CUSTOM,PROJECT,resolveGardenerRole,assistantBaseInstall,projectFiles,basePlant,readRoleMap} from '../lib/role.mjs';
+import {file as roleFile,ownRoleIds,installedRoleIds,customRoleIds,customDir,CUSTOM,PROJECT,resolveGardenerRole,assistantBaseInstall,projectFiles,basePlant,readRoleMap,roleKey} from '../lib/role.mjs';
 import {customAssistants,customEntries,customIndex,customRoute,refusedAssistants} from '../lib/custom-roles.mjs';
 import {loadInstalledPlant} from '../lib/plant-package.mjs';
 import {interpretCheckCli} from '../lib/interpret-check.mjs';
@@ -109,8 +109,7 @@ const callerOf=(root,roleId)=>{
  return checkCaller(root,loadInstalledPlant(root).roles().find(r=>r.id===roleId),{caller:flags.caller});
 };
 // The role a ticket really goes to: the named recipient, or the owner its document, resource or
-// path resolves to. Names are compared as people write them ("Instance CRUD", "InstanceCRUD Assistant").
-const roleKey=name=>String(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'').replace(/(?<=.)assistant$/,'');
+// path resolves to.
 const recipientRole=(root,ticket)=>{
  if(!ticket||typeof ticket!=='object')return null;
  let r;try{r=chooseRecipient(root,ticket).recipient;}catch{return null;} // delegateTask reports it
@@ -519,6 +518,6 @@ try{
   }else if(command==='status'){
    let state=null;try{state=JSON.parse(fs.readFileSync(output(root,'.cadence/bootstrap.json'),'utf8'));}catch{}
    out({ok:true,project:root,mode:modeReceipt(root,projectMode(root)),bootstrap:state,setup:setup(root),skills:loadSkills(root).length,gardeners:children({project:root}),orientation:discover({project:root}),extensions:extensionSummary(installedExtensions(root)),activated:false});
-  }else out({ok:false,error:'Commands: bridge, create-garden, prepare, suggest, doctor, hooks, guard, interpret-check, plant-state, bootstrap, discover, children, delegate, delegate-task, preferences, garden-preferences, delegate-confirm, assignment-event, assignment-answer, assignment-area-hop, assignment-stub, assignment-escalate, assignment-breach, assignment-replace, assignment-close, assignment-clear, question-card, question-cards, question-resolve, findings, assignment-state, accept-result, accept-answer, accept-comment, request-revision, route, skills, status, conduct, park, parked, updates, migrate, helper, role, roles, import-workspace, output-preflight, mirror-preflight, mode, usage-guard, way; extension commands: '+extensionList(requested)+'.'},2);
+  }else out({ok:false,error:'Commands: bridge, create-garden, prepare, suggest, doctor, hooks, guard, interpret-check, plant-state, bootstrap, discover, children, delegate, delegate-task, preferences, garden-preferences, delegate-confirm, assignment-event, assignment-answer, assignment-area-hop, assignment-stub, assignment-escalate, assignment-breach, assignment-replace, assignment-close, assignment-clear, question-card, question-cards, question-resolve, findings, assignment-state, accept-result, accept-answer, accept-comment, request-revision, route, skills, status, conduct, park, parked, updates, migrate, helper, role, roles, import-workspace, output-preflight, mirror-preflight, mode, usage-guard, way; extension commands: '+extensionList(requested)+'. End a task: assignment-event (result-ready, or cancelled), then accept-result for a result; way shows their input.'},2);
  }
 }catch(error){out({ok:false,error:error.message,...(error.phase?{phase:error.phase,partial:error.partial}:{}),...(error.conflicts?{conflicts:error.conflicts}: {})},1);}

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,needsPerson,askInChat,chatClosed,oldNumber,askedInChat} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,needsPerson,askInChat,chatClosed,oldNumber,askedInChat,cardsForPerson} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 import {differing,otherContent,sameContent} from './known-key.mjs';
 
@@ -264,7 +264,10 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const escalation=humanEscalation&&typeof humanEscalation==='object'?humanEscalation:card.human_escalation;
  // Below another Gardener the record of the chat comes down with the answered card.
  const above=record.parent&&incoming?.request_id===card.request_id?askedInChat(incoming):null;
- const refusal=needsPerson(root,[{...card,human_escalation:escalation,asked_in_chat:above??card.asked_in_chat}],{request_id:card.request_id},{given:a,by:'accept-answer',field:'answer'});
+ // A reason that stands only on the card from above counts as well. Tried on a copy: a refusal changes nothing.
+ const reason=card.red_reason??(incoming?.request_id===card.request_id?incoming.red_reason:undefined),trial=structuredClone(record),tried=trial.dispositions[record.dispositions.indexOf(d)].questionCard;
+ Object.assign(tried,{...(reason?{red_reason:reason}:{}),human_escalation:escalation,asked_in_chat:above??card.asked_in_chat});
+ const refusal=needsPerson(root,cardsForPerson(root,trial,tried),{request_id:card.request_id},{given:a,by:'accept-answer',field:'answer'});
  if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' Below another Gardener, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
  const current=card.answer;
  const old=oldNumber(current,a,{requestId,request_id:card.request_id},card.answer_history);
@@ -274,6 +277,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  if(other)return other;
  if(old)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||String(a.supersedes)!==String(current.revision)))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};
+ if(reason)card.red_reason=reason;
  if(humanEscalation&&typeof humanEscalation==='object')card.human_escalation=humanEscalation;
  if(above)card.asked_in_chat=above;
  const entry={...(text(a.text)?{text:a.text}:{}),...(text(a.reading)?{reading:a.reading}:{}),decided_by:a.decided_by,level:a.level,basis:a.basis,authority_source:a.authority_source,reversible:a.reversible,how_to_undo:a.how_to_undo,answered_at:a.answered_at,revision:a.revision,supersedes:current?.revision??null};

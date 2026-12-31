@@ -384,12 +384,12 @@ test('a short answer reaches every open question that is linked, or says that on
 
 test('the Gardener of another project gets the request without the line for a delegate',{skip:needBase},async t=>{
  const g=await garden(t);
- g.put('gardener.json',{});g.put('.cadence/projects.yaml','projects:\n  shop:\n    name: Shop\n    gardener: Gardener Shop\n');
+ g.put('gardener.json',{});g.put('.cadence/projects.yaml','projects:\n  shop:\n    name: Shop\n    gardener: Gardener Shop\n  market:\n    name: Market\n    gardener: Market keeper\n');
  const send=recipient=>{const first=g.way({kind:'hand-on',recipient});assert.equal(first.code,0,JSON.stringify(first.j).slice(0,300));const r=g.way({...first.j.form,...REST});assert.equal(r.code,0,JSON.stringify(r.j.faults));return r.j.send.text;};
- for(const name of ['Gardener Shop','\u{1F9D1}\u200D\u{1F33E} Gardener Shop','Shop Gardener']){
+ for(const name of ['Gardener Shop','\u{1F9D1}\u200D\u{1F33E} Gardener Shop','Gardener Elsewhere','Market keeper']){
   const text=send(name);assert.doesNotMatch(text,/Cadence delegate:/,name);assert.match(text,/^Limit: /);assert.deepEqual(card(text),{ok:true,kind:'request card',replyRequired:true});
  }
- for(const name of ['Writer','Interpreter'])assert.match(send(name),new RegExp('^Cadence delegate: role='+name));
+ for(const name of ['Writer','Interpreter','Gardener','Reviewer, gardener team'])assert.match(send(name),new RegExp('^Cadence delegate: role='+name.replaceAll(' ','-')));
  const ticket={requestId:'t1',correlationId:'t1',caller:'Gardener',recipient:'Gardener Shop',...REST,chainOfCommand:g.api.CHAIN_OF_COMMAND};
  const r=g.run('delegate-task','--spec',g.put('form.json',ticket));assert.equal(r.code,0,JSON.stringify(r.j).slice(0,300));
  assert.equal(r.j.delegateMarker,undefined);assert.doesNotMatch(r.j.next,/starts with delegateMarker/);
@@ -398,7 +398,7 @@ test('the Gardener of another project gets the request without the line for a de
 
 test('way names the way to the end of a task: following its line closes the task',{skip:needBase},async t=>{
  const g=await garden(t);assert.equal(g.run('way','--open').j.open.record_result,undefined,'nothing to record without a task');
- g.task('page');const open=g.run('way','--open').j.open,line=open.record_result;assert.equal(typeof line,'string');assert.ok(line.length<900,line.length);
+ g.task('page');const open=g.run('way','--open').j.open,line=open.record_result;assert.equal(typeof line,'string');assert.ok(line.length<1500,line.length);
  assert.equal(g.run('way').j.open.record_result,line);
  const calls=[...line.matchAll(/(assignment-event|accept-result) --spec <file>, the file: (\{.*?\})(?=[.;] |[.;]?$)/g)];assert.deepEqual(calls.map(c=>c[1]),['assignment-event','accept-result'],line);
  const fill=text=>JSON.parse(text.replaceAll('<task>','page').replaceAll('<owner>',open.tasks[0].owner).replaceAll('<ISO time>',at(6)).replaceAll('<revision>','abc123').replaceAll('<criterion, word for word>','All prices').replaceAll('<proof>','commit abc123').replaceAll('<new ID>','r1').replaceAll('pass|fail|missing','pass'));
@@ -417,4 +417,79 @@ test('way prints no full path of a place outside the project',{skip:needBase},as
   assert.equal(r.code,0);assert.ok(!JSON.stringify(r.j).includes(JSON.stringify(away).slice(1,-1)));
  }
  assert.equal(g.run('way').j.rules.bridge.lastRun.phases.snapshot.restore,'../snapshots/bridge-1/restore.mjs');
+});
+
+test('way names the other end too: a task that nobody needs any more is ended for good',{skip:needBase},async t=>{
+ const g=await garden(t),handed=g.way({kind:'hand-on',recipient:'Writer'}),r=g.way({...handed.j.form,...REST});assert.equal(r.code,0);
+ g.task('page');g.task('asked');g.ask('asked','q',false);
+ let waited=0;const open=g.run('way','--open').j.open,line=open.record_result;assert.equal(open.tasks.length,3,JSON.stringify(open.tasks));
+ const shape=/no longer needed or was replaced[^{]*(\{.*?\}\})/.exec(line);assert.ok(shape,line);
+ // Also for one with an open question, and for one whose delivery is recorded only now, as the line says.
+ for(const {requestId,owner,next} of open.tasks){
+  if(next==='wait for the queue confirmation'){
+   // The examples as they stand in the line confirm nothing.
+   const before=g.files(),args=['delegate-confirm','--request-id',requestId,'--receiver',owner];
+   for(const [where,when] of [['<the address of its session>','<ISO time>'],['session-1','<ISO time>'],['<the address of its session>',at(1)],['session-1','today']]){
+    const no=g.run(...args,'--assignment',where,'--confirmed-at',when);assert.deepEqual([no.code,no.j.status],[1,'returned-unexecuted'],JSON.stringify(no.j));assert.ok(no.j.invalid.length);assert.equal(g.files(),before);
+   }
+   const words=/gardener -- (delegate-confirm .*?<ISO time>)/.exec(line)[1].replaceAll('"','').split(' ');
+   const sure=g.run(...words.join('\0').replace('<the\0address\0of\0its\0session>','session-1').replace('<ISO\0time>',at(1)).replace('<task>',requestId).replace('<owner>',owner).split('\0'));
+   assert.equal(sure.code,0,JSON.stringify(sure.j).slice(0,300));waited++;
+  }
+  const event=JSON.parse(shape[1].replaceAll('<task>',requestId).replaceAll('<new ID>','end').replaceAll('<ISO time>',at(6)).replaceAll('<reason>','Replaced by another task.'));
+  const end=g.run('assignment-event','--spec',g.put('form.json',event));assert.equal(end.code,0,JSON.stringify(end.j).slice(0,300));
+  assert.equal(g.api.assignmentState(g.api.readAssignment(g.root,requestId)).state,'cancelled');
+  const later=g.run('assignment-event','--spec',g.put('form.json',{...event,event:{...event.event,id:'late',event:'started'}}));
+  assert.deepEqual([later.code,later.j.status],[1,'assignment-closed']);
+ }
+ assert.equal(waited,1);
+ const left=g.run('way','--open').j.open;assert.deepEqual([left.tasks,left.questions,left.record_result],[[],[],undefined]);
+});
+
+test('the help says which commands end a task',{skip:needBase},async t=>{
+ const g=await garden(t);assert.match(g.run('help').j.error,/End a task: assignment-event \(result-ready, or cancelled\), then accept-result for a result; way shows their input\./);
+});
+
+test('a short answer is saved for every question that it names, however many one task has',{skip:needBase},async t=>{
+ const link=(g,task,id,m)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id,question:`And ${id}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+  assert.equal(g.api.recordEvent({project:g.root,requestId:task,event:{id,event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}}).status,'linked');};
+ const short=(g,answer='Yes.')=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(6),answer,answeredBy:'Gardener'}));
+ const names=r=>(r.j.linked??[]).map(l=>`${l.requestId}/${l.question}: ${l.relay.answer}`).sort(),answers=(g,task)=>g.api.readAssignment(g.root,task).history.filter(h=>h.kind==='answer').map(h=>h.question).sort();
+ const settled=g=>{const {tasks,questions}=g.run('way','--open').j.open;assert.deepEqual(questions,[]);for(const x of tasks)assert.doesNotMatch(x.next,/answer the open question/);};
+ // Two in another task, and two in the task of the first question, the later of which hides it.
+ const g=await garden(t);g.task('page');g.ask('page','q',false);g.task('two');link(g,'two','b1',2);link(g,'two','b2',3);link(g,'page','p1',4);link(g,'page','p2',5);
+ const file=task=>path.join(g.root,g.api.recordPath(task)),before=fs.readFileSync(file('page'),'utf8');
+ const r=short(g),all=['page/p1: Yes.','page/p2: Yes.','two/b1: Yes.','two/b2: Yes.'];
+ assert.deepEqual([r.code,names(r)],[0,all],JSON.stringify(r.j).slice(0,400));
+ assert.deepEqual([answers(g,'two'),answers(g,'page')],[['b1','b2'],['p1','p2','q']]);settled(g);
+ // After a stop before the last file: other words are refused with the saved ones, the same words name everybody.
+ fs.writeFileSync(file('page'),before);const kept=fs.readFileSync(file('two'),'utf8'),other=short(g,'No.');
+ assert.deepEqual([other.code,other.j.reason,other.j.saved_answer],[1,'answer-partly-saved','Yes.']);assert.equal(fs.readFileSync(file('page'),'utf8'),before);
+ const again=short(g,other.j.saved_answer);assert.deepEqual([again.code,names(again)],[0,all]);assert.equal(JSON.parse(fs.readFileSync(file('two'),'utf8')).history.length,JSON.parse(kept).history.length);settled(g);
+ // The other way that the refusal names: the full answer with other words reaches everybody.
+ fs.writeFileSync(file('page'),before);const full=g.way({kind:'answer',requestId:'page',question:'q',words:'No.',reading:'Not yet.',how_to_undo:null});assert.equal(full.code,0,JSON.stringify(full.j).slice(0,600));
+ for(const [task,ids] of [['two',['b1','b2']],['page',['q','p1','p2']]])for(const id of ids)assert.equal(g.api.readAssignment(g.root,task).history.find(h=>h.id===id).questionCard.answer?.text,'No.',id);
+ // An asker whose record is damaged is named.
+ const d=await garden(t);d.task('page');d.ask('page','q',false);d.task('two');link(d,'two','b1',2);fs.writeFileSync(path.join(d.root,d.api.recordPath('two')),'{');
+ const hurt=short(d);assert.equal(hurt.code,0,JSON.stringify(hurt.j).slice(0,600));assert.equal(hurt.j.skippedRecords?.length,1,JSON.stringify(hurt.j).slice(0,300));
+});
+
+// A process package that holds only what `source` says.
+function withProcess(g,source){
+ const name='@example/plant',at='node_modules/'+name,own=JSON.parse(fs.readFileSync(path.join(g.root,'package.json'),'utf8'));
+ own.cadence={plant:name};own.dependencies={[name]:'1.0.0'};g.put('package.json',own);
+ g.put(at+'/package.json',{main:'index.cjs',name,version:'1.0.0'});g.put(at+'/index.cjs',source);
+}
+test('an installed or own role keeps the line for a delegate, whatever its name',{skip:needBase},async t=>{
+ const g=await garden(t),{delegateTask,CHAIN_OF_COMMAND}=g.api;let n=0;
+ withProcess(g,"exports.roles=()=>['process-gardener','scrum-gardener','publisher'].map(id=>({id,aliases:[]}));");
+ g.put('docs/process.md','---\nowner: Process Gardener\n---\n# Process\n');g.put('docs/scrum.md','---\nowner: Scrum Gardener\n---\n# Scrum\n');g.put('docs/shop.md','---\nowner: Gardener Shop\n---\n# Shop\n');
+ const file='.cadence/gardener.json';g.put('kids/publisher/AGENTS.md','# Publisher\n');
+ g.put(file,{schemaVersion:1,scopeRoot:'.',children:[{id:'publisher',name:'Publisher',root:'kids/publisher'}]});
+ const send=who=>{const id='t'+(++n),r=delegateTask({project:g.root,ticket:{requestId:id,correlationId:id,caller:'Gardener',...REST,...who,chainOfCommand:CHAIN_OF_COMMAND}});assert.equal(r.ok,true,JSON.stringify(r).slice(0,300));return r.delegateMarker;};
+ for(const who of [{recipient:'Process Gardener'},{recipient:'Scrum Gardener'},{recipient:'scrum-gardener'},{document:'docs/process.md'},{document:'docs/scrum.md'},{recipient:'Publisher'}])assert.match(send(who)??'none',/^Cadence delegate: role=/,JSON.stringify(who));
+ assert.equal(send({document:'docs/shop.md'}),undefined);assert.equal(send({workPath:'kids/publisher'}),undefined,'the folder chose the child project');
+ // Nobody knows the roles while the package is damaged: then the line stays.
+ const d=await garden(t);withProcess(d,'throw Error();');
+ const r=delegateTask({project:d.root,ticket:{requestId:'t',correlationId:'t',caller:'Gardener',...REST,recipient:'Gardener Shop',chainOfCommand:CHAIN_OF_COMMAND}});assert.match(r.delegateMarker??'none',/^Cadence delegate: role=/);
 });

@@ -7,12 +7,11 @@ import {createHash,randomBytes} from 'node:crypto';
 import {projectRoot,readPath,stat} from './files.mjs';
 import {ANSWER_LIMIT} from './readable.mjs';
 import {openParked} from './unattended.mjs';
-import {CHAIN_OF_COMMAND,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,lackingAskers,limitLine,linkedAskers,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
+import {CHAIN_OF_COMMAND,placeholder,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,lackingAskers,limitLine,linkedAskers,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
 export {delegateTask,confirmQueued,recordEvent,escalateToHuman} from './assignment.mjs';
 
 const PERSON='the person',CALLER='Gardener',PLAN='.cadence/work-plan.md';
 const text=v=>typeof v==='string'&&v.trim().length>0;
-const placeholder=v=>typeof v==='string'&&/^<[\s\S]*>$/.test(v.trim());
 const good=v=>text(v)&&!placeholder(v);
 const size=v=>JSON.stringify(v).length;
 const fault=(field,found,expected)=>({field,found:found===undefined?null:found,expected});
@@ -118,7 +117,12 @@ const RECORD_RESULT='When the owner of a task returns its result: npm run garden
  +'{"requestId":"<task>","event":{"id":"<new ID>","event":"result-ready","requestId":"<task>","revision":"<revision>","evidence":"<proof>","at":"<ISO time>"}}. '
  +'Its answer names the criteria. Check the result yourself, then: npm run gardener -- accept-result --spec <file>, the file: '
  +'{"requestId":"<task>","delivery":{"requestId":"<task>","owner":"<owner>","revision":"<revision>"},"checks":[{"criterion":"<criterion, word for word>","status":"pass|fail|missing","evidence":"<proof>"}]}. '
- +'The revision names what was delivered: a commit or a link.';
+ +'The revision names what was delivered: a commit or a link. '
+ +'If the task is no longer needed or was replaced, the same assignment-event ends it for good, the file: '
+ +'{"requestId":"<task>","event":{"id":"<new ID>","event":"cancelled","requestId":"<task>","evidence":"<reason>","at":"<ISO time>"}}. '
+ +'A task that waits for the queue confirmation takes none of these calls. If it was delivered, record that first: '
+ +'npm run gardener -- delegate-confirm --request-id <task> --receiver "<owner>" --assignment <the address of its session> --confirmed-at <ISO time>. '
+ +'If it was never delivered, do not confirm it: send it, or leave it in the list.';
 // Places outside the project as seen from it, never with the folders of this computer.
 export const outside=(root,value)=>typeof value==='string'?(path.isAbsolute(value)&&!value.includes('\n')?path.relative(root,value).split(path.sep).join('/')||'.':value)
  :Array.isArray(value)?value.map(v=>outside(root,v)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([k,v])=>[k,outside(root,v)])):value;
