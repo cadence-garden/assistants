@@ -9,6 +9,10 @@ from urllib.parse import urlsplit
 from pathlib import Path, PurePosixPath
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib' / 'block'))
+from cadence_block import describe  # noqa: E402
+
+BLOCK = describe(Path(__file__).with_suffix('.block.json'))
 ID = re.compile(r'[a-z0-9][a-z0-9_-]*\Z')
 
 
@@ -224,6 +228,9 @@ if __name__ == '__main__':
     try:
         with open(a.registry, encoding='utf-8') as f:
             registry = yaml.safe_load(f)
+        faults = BLOCK.check('resolve', registry)
+        if faults:
+            sys.exit(BLOCK.stop(BLOCK.refusal('resolve', faults)))
         print(json.dumps(resolve(registry, a.project, a.backlog, a.url, a.flow, a.repository, a.require_backlog, Path(a.registry).absolute().parent.parent), indent=2))
     except (ValueError, OSError, yaml.YAMLError) as e:
-        print(str(e), file=sys.stderr); sys.exit(1)
+        sys.exit(BLOCK.stop(BLOCK.state('resolve', str(e))))

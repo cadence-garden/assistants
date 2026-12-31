@@ -34,4 +34,8 @@ without a registry token and checks that they work together. The workflow is
   presets by their ids instead. A test enforces this.
 - Role pins (`extends.revision`) must stay current: when a parent role changes, its
   children are re-pinned in the same release.
+- A program that an assistant calls with a config brings a description of it (`<name>.block.json`)
+  and refuses through the handler in `lib/block/`, never in words of its own form. The handlers for
+  Node.js and Python and the command for a shell answer alike: a change to one is a change to all,
+  with its case in `tests/block-cases.json`. A new block joins the list in `tests/block.test.cjs`.
 - Releases are published from CI with npm trusted publishing and provenance.

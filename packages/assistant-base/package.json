@@ -25,6 +25,7 @@
     "./hooks": "./hooks/hooks.json",
     "./hooks/config-rules": "./hooks/config-rules.cjs",
     "./hooks/owner-approval": "./hooks/owner-approval.cjs",
+    "./block": "./lib/block/block.cjs",
     "./python": "./lib/python-runtime.cjs",
     "./one-process": "./lib/one-process.cjs"
   },

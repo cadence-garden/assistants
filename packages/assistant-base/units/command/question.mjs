@@ -7,7 +7,6 @@ import path from 'node:path';
 import { permissionEntry, step } from '../question/index.mjs';
 import { PLACE, findStation, need, readInput, record, saveStation, sha, write } from './station.mjs';
 
-const OPERATIONS = ['ask', 'receive', 'judge', 'permission', 'person', 'cancel', 'gone', 'status'];
 const SETTINGS = '.cadence/hooks/config.json';
 
 // The line for the chat is a card in the short form that the hook `ticket-channel` lets through: a question card for a
@@ -51,21 +50,16 @@ function warnWhenNotIgnored(root) {
   if (status === 1) process.stderr.write(`warning: ${PLACE}/ is not ignored by git; add this line to .gitignore: ${PLACE}/\n`);
 }
 
-export async function question({ root, operation, file, station: address }) {
+// `input` is the checked input of the call; for `receive`, `file` is the place of the message.
+export async function question({ root, operation, file, input: given, station: address }) {
   if (operation === 'station') {
-    need(file !== null, 'station: a file with owner, address, up and down is needed');
-    const saved = await saveStation(root, readInput(root, file));
+    const saved = await saveStation(root, given);
     warnWhenNotIgnored(root);
     return saved;
   }
-  if (operation === 'permission-entry') {
-    need(file !== null, 'permission-entry: a file with file and id is needed');
-    return permissionEntry(readInput(root, file), readerOf(root));
-  }
-  need(OPERATIONS.includes(operation), `question: unknown operation ${operation ?? '(none)'}; use station, permission-entry, ${OPERATIONS.join(', ')}`);
+  if (operation === 'permission-entry') return permissionEntry(given, readerOf(root));
   const { folder, owner, address: own, up, down } = findStation(root, address);
-  need(file !== null || operation === 'status', `${operation}: a file is needed`);
-  const input = operation === 'receive' ? collect(root, file, own) : file === null ? {} : readInput(root, file);
+  const input = operation === 'receive' ? collect(root, file, own) : given;
   const permissions = operation === 'permission' ? { settings: settingsOf(root), read: readerOf(root) } : null;
   const answer = await step({ dir: path.join(folder, 'questions'), me: { owner, address: own }, up, down: down.map(one => ({ address: one })), op: operation, input, now: new Date().toISOString(), permissions });
   if (operation !== 'status') warnWhenNotIgnored(root);

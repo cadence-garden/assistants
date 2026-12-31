@@ -1,0 +1,153 @@
+{
+ "block": "effect",
+ "operations": {
+  "order": {
+   "about": "Saves which paths an order names, before the first step.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "paths", "words" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "paths": { "type": "array", "items": { "type": "string", "format": "text" }, "description": "a list of paths in the project" },
+     "words": { "type": "string", "format": "text", "description": "the words of the order that name these paths" }
+    }
+   },
+   "example": { "requestId": "order-7", "paths": [ "docs/" ], "words": "Change only what lies in docs." },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "order": "the option --order",
+    "writer": ".cadence/units.json",
+    "lists": ".cadence/units.json",
+    "permissions": "the list that .cadence/units.json names",
+    "owners": "the list that .cadence/units.json names",
+    "events": "the log of the hooks"
+   }
+  },
+  "ask": {
+   "about": "Says whether a step is allowed, has to wait, or needs a judgment.",
+   "input": {
+    "type": "object",
+    "required": [ "effectId", "kind", "target", "text", "checks" ],
+    "properties": {
+     "effectId": { "type": "string", "format": "id" },
+     "kind": {
+      "type": "string",
+      "format": "text",
+      "description": "a word for what the step really does, such as local-write, local-commit, message-to-others, publish, merge, release, access, or unknown"
+     },
+     "target": { "type": "string", "format": "text" },
+     "text": { "type": "string", "format": "text", "description": "what the step does, in words" },
+     "checks": { "type": "array", "items": { "type": "object", "additionalProperties": true, "description": "a record with name, passed (true or false) and evidence" } },
+     "tool": { "type": [ "string", "null" ] },
+     "undo": { "type": [ "string", "null" ], "description": "a text that says how it is undone, or null" }
+    }
+   },
+   "example": {
+    "effectId": "first-line",
+    "kind": "local-write",
+    "target": "docs/guide.md",
+    "text": "Write a new first line into docs/guide.md",
+    "checks": [],
+    "tool": "Write",
+    "undo": "The earlier version stands in backup/guide.md"
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "order": "the option --order",
+    "writer": ".cadence/units.json",
+    "lists": ".cadence/units.json",
+    "permissions": "the list that .cadence/units.json names",
+    "owners": "the list that .cadence/units.json names",
+    "events": "the log of the hooks"
+   }
+  },
+  "judge": {
+   "about": "Answers the judgment that ask wanted.",
+   "input": {
+    "type": "object",
+    "required": [ "effectId", "inputDigest", "answer" ],
+    "properties": {
+     "effectId": { "type": "string", "format": "id" },
+     "inputDigest": { "type": "string", "format": "text", "description": "the inputDigest that stands in the judgment you were asked for" },
+     "answer": { "type": "string", "format": "text", "description": "one of the offered answers" },
+     "permission": { "type": [ "string", "null" ] },
+     "words": { "type": [ "string", "null" ] },
+     "refusal": { "type": [ "string", "null" ] },
+     "reason": { "type": [ "string", "null" ] }
+    }
+   },
+   "example": {
+    "effectId": "first-line",
+    "inputDigest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "answer": "not-covered",
+    "reason": "No permission names this step."
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "order": "the option --order",
+    "writer": ".cadence/units.json",
+    "lists": ".cadence/units.json",
+    "permissions": "the list that .cadence/units.json names",
+    "owners": "the list that .cadence/units.json names",
+    "events": "the log of the hooks"
+   }
+  },
+  "refused": {
+   "about": "Notes that a step was refused.",
+   "input": {
+    "type": "object",
+    "required": [ "effectId", "by", "words" ],
+    "properties": {
+     "effectId": { "type": "string", "format": "id" },
+     "by": { "enum": [ "hook", "permission", "reviewer", "person" ] },
+     "words": { "type": "string", "format": "text", "description": "the exact words of the refusal" },
+     "namedRoute": { "type": [ "string", "null" ] }
+    }
+   },
+   "example": { "effectId": "first-line", "by": "hook", "words": "Only the writer does this.", "namedRoute": null },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "order": "the option --order",
+    "writer": ".cadence/units.json",
+    "lists": ".cadence/units.json",
+    "permissions": "the list that .cadence/units.json names",
+    "owners": "the list that .cadence/units.json names",
+    "events": "the log of the hooks"
+   }
+  },
+  "report": {
+   "about": "Shows the steps of the order. Works without a file.",
+   "input": { "type": "object", "properties": {}, "description": "an empty record" },
+   "example": {},
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "order": "the option --order",
+    "writer": ".cadence/units.json",
+    "lists": ".cadence/units.json",
+    "permissions": "the list that .cadence/units.json names",
+    "owners": "the list that .cadence/units.json names",
+    "events": "the log of the hooks"
+   }
+  }
+ }
+}

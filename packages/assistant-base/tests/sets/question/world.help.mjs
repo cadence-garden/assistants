@@ -78,5 +78,5 @@ export const NOT_MINE = { route: "not-mine", reason: "not my area", addition: nu
 export const MINE = { route: "mine", reason: "my area", answer: { text: "On 1 March.", basis: "contract, page 2", reversible: true, undo: "tell the shops" }, sources: [] };
 // An error in the agreed form. What it says is looked at apart.
 export const isError = ({ code, answer }) => [code, Object.keys(answer ?? {}).sort(), answer?.ok, typeof answer?.error];
-export const ERROR = [1, ["error", "ok"], false, "string"];
+export const ERROR = [1, ["error", "example", "faults", "ok"], false, "string"];
 export const says = ({ answer }, ...words) => words.map((word) => String(answer?.error).includes(word));

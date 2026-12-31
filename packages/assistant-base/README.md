@@ -57,6 +57,7 @@ Assistants call these; you can too, in the folder of the project:
 | `ticket-check <card.json> <ticket.md>` | Says which required fields a ticket lacks |
 | `size-check <context-map.json> [<folder>]` | Says whether the instructions of an assistant are within their size limits |
 | `python [<script.py> …]` | Shows which Python is used, or runs a script with it |
+| `block check <description.json> <operation> <file.json>` | Checks an input for a script of your own, see [below](#programs-with-a-config). `block template` and `block example` print the empty form and a right example |
 | `question station <file.json>` | Saves who this chat is, who started it, and whom it started |
 | `question ask <file.json>` | Asks the one who started this chat |
 | `question receive <message>` | Takes in a question, an answer or a withdrawal |
@@ -73,7 +74,7 @@ Assistants call these; you can too, in the folder of the project:
 | `release adopt <file.json>` | Puts a new release into the project, whole or not at all, and keeps the old one |
 | `release which <file.json>` | Says which release a call uses |
 
-`question`, `inbox`, `helper`, `effect` and `release` print one JSON. An error is `{"ok": false, "error": "<why>"}` with exit code 1.
+`question`, `inbox`, `helper`, `effect` and `release` print one JSON. A refusal has exit code 1 and always the same form, see [below](#programs-with-a-config): it names every fault at once and shows a right example. `--template` in place of the file prints the empty form of the input.
 
 - `--station <address>` says which chat is calling. Give it with every call; it may be left out only while the project has a single station. `question permission-entry` does not need it, and `release` does not take it.
 - `inbox arrive` also needs `--sender <address>`, the address that stands on the message.
@@ -111,6 +112,24 @@ Assistants call these; you can too, in the folder of the project:
 - `roles` and `binding`: the roles that may be started as a helper, and the models for them.
 
 The commands save their records in `.cadence/questions/` and `.cadence/units/`. Add both folders to `.gitignore`; a command warns when its folder is not there.
+
+## Programs with a config
+
+Every program that an assistant calls with a config, here called a block, checks it in the same way and refuses it in the same form:
+
+```json
+{
+  "ok": false,
+  "error": "question cancel: 2 faults. reason: missing, expected a text; requestID: \"q-1\", expected no such field; did you mean requestId?",
+  "faults": [{ "field": "reason", "kind": "missing", "found": "nothing", "expected": "a text" }],
+  "example": { "requestId": "q-1", "reason": "The question is settled" }
+}
+```
+
+- `faults` names all faults (the example above is shortened). `kind` is `missing`, `unknown`, `type`, `value`, `conflict` (two fields contradict each other) or `state` (what only the program itself can know, such as an ID that is already used).
+- `found` is cut when it is long. `example` is `null` where none fits. `field` is `null` where no field is meant.
+
+A block brings one JSON file: for each operation what it is for (`about`), its `input` in a small part of JSON Schema, and one right `example`. The check, the refusal and the empty form all come from this file. A block in Node.js uses `require('@cadence-garden/assistant-base/block').describe(<file>)`; one in Python, run by `cadence-assistant-base python`, uses `from cadence_block import describe`; one in a shell calls `cadence-assistant-base block check`. The words that a description may use stand at the top of `lib/block/block.cjs`; any other word in it is an error.
 
 ## Communication hooks
 

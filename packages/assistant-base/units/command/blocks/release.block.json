@@ -1,0 +1,36 @@
+{
+ "block": "release",
+ "operations": {
+  "adopt": {
+   "about": "Puts a new release into the project, whole or not at all.",
+   "input": {
+    "type": "object",
+    "required": [ "stage", "copy", "parts" ],
+    "properties": {
+     "stage": { "type": "string", "format": "text", "description": "the path of the folder with the new release" },
+     "copy": { "type": "string", "format": "text", "description": "the path of a new folder for the old one" },
+     "parts": {
+      "type": "array",
+      "items": { "type": "string", "format": "text" },
+      "minItems": 1,
+      "description": "a list with at least 1 path that is the same in the project and in stage"
+     }
+    }
+   },
+   "example": { "stage": ".local/stage", "copy": ".local/before-1.2.0", "parts": [ "node_modules/example" ] }
+  },
+  "which": {
+   "about": "Says which release a call uses.",
+   "input": {
+    "type": "object",
+    "required": [ "package", "started", "available" ],
+    "properties": {
+     "package": { "type": "string", "format": "text", "description": "the name of a package" },
+     "started": { "type": [ "string", "null" ], "format": "text", "description": "the release with which the call started, or null" },
+     "available": { "type": "array", "items": { "type": "string", "format": "text" }, "description": "a list with the releases that are still there" }
+    }
+   },
+   "example": { "package": "example", "started": null, "available": [ "1.1.0" ] }
+  }
+ }
+}
