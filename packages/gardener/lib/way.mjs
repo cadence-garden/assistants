@@ -241,20 +241,22 @@ function answerText(record,entry){
   `Answer of ${answer.decided_by}, word for word (number ${answer.revision}, ${answer.answered_at}):`,answer.text,
   ...(text(answer.reading)?[line('How the Gardener understands it',answer.reading)]:[]),line('How to undo it',answer.how_to_undo),
   ...(before?[line('It replaces the earlier answer',before.text??before.decided_by),line('Undo what you did by the earlier answer',before.how_to_undo)]:[]),
-  // A helper that passed the question on for somebody else needs the card itself to pass the answer down.
-  ...(card.chain?.length>1?[line('Answered question card',card)]:[]),
+  // A helper that passed the question on for somebody else needs the card itself to pass the answer down,
+  // and so does a Gardener whose check of a result asked it (accept-answer takes the card).
+  ...(card.chain?.length>1||card.origin?.step==='verify-and-accept'?[line('Answered question card',card)]:[]),
   'Reply required: no. The return route of your task stays as it is.'].join('\n');
 }
 
 function answerPerson({root,now,form}){
  const faults=[],add=(...f)=>faults.push(fault(...f)),{requestId,question,words,reading,how_to_undo:how,replaces,kind,...unknown}=form;
- // A dropped field would change who said what: every answer from here is saved as the person's.
+ // A dropped field would change who said what: every answer from here is saved as the person's. So the
+ // form comes back without the words too: they may be somebody else's.
  for(const [k,v] of Object.entries(unknown))add(k,v,'no such field. This form saves only the words of the person, as their answer. Your own answer to a helper goes through assignment-answer, with decided_by in its cardAnswer');
  for(const k of ['requestId','question','words','reading'])if(!good(form[k]))add(k,form[k],'a text that is filled in: '+HINTS[k].slice(1,-1));
  if(how!==null&&!good(how))add('how_to_undo',how,'a text that is filled in, or null: the way back from this decision');
  if(replaces!==undefined&&(!Number.isInteger(replaces)||replaces<0))add('replaces',replaces,'the number of the answer to replace, or leave the field out');
  let suggested;
- const bad=k=>faults.some(f=>f.field===k),again=()=>refuse(faults,{kind:'answer',...Object.fromEntries(['requestId','question','words','reading','how_to_undo'].map(k=>[k,bad(k)?HINTS[k]:form[k]])),...(suggested!==undefined?{replaces:suggested}:replaces!==undefined&&!bad('replaces')?{replaces}:{})});
+ const bad=k=>faults.some(f=>f.field===k),again=()=>refuse(faults,{kind:'answer',...Object.fromEntries(['requestId','question','words','reading','how_to_undo'].map(k=>[k,bad(k)||k==='words'&&Object.keys(unknown).length?HINTS[k]:form[k]])),...(suggested!==undefined?{replaces:suggested}:replaces!==undefined&&!bad('replaces')?{replaces}:{})});
  if(bad('requestId'))return again();
  const {record,failure}=checkedAssignment(root,requestId),records=ledger(root);
  if(failure){add('requestId',recordPath(requestId),'a task that can be read: this file is damaged');return again();}
@@ -273,7 +275,12 @@ function answerPerson({root,now,form}){
   return {ok:true,saved:written,next:`Send the text unchanged to ${to}${others.length?', and those in send_also to the others who asked the same':''}. Then tell the person.${extra.clearMark?` Then ${extra.clearMark}.`:''}`,
    send:{to,text:answerText(own,mine)},...(others.length?{send_also:others}:{}),...(extra.skippedRecords?{damaged:extra.skippedRecords}:{})};
  };
- if(!faults.length&&saved?.revision&&saved.decided_by===PERSON&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1))return deliver(record,[]);
+ if(!faults.length&&saved?.revision&&saved.decided_by===PERSON&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1)){
+  // Saved already. A linked asker that a crash left without it gets it now.
+  if(linkedAskers(records,entry).every(l=>l.entry.questionCard.answer?.revision===saved.revision))return deliver(record,[]);
+  const rest=relayAnswer({project:root,requestId,question,at:now,cardAnswer:saved});
+  return rest.ok?deliver(checkedAssignment(root,requestId).record,relative(root,rest.writes),rest):notOpen(rest.detail??rest.status);
+ }
  if(state.closed)return notOpen('a question of a task that is not closed.');
  if(saved&&replaces!==saved.revision){
   suggested=saved.revision;faults.unshift(fault('replaces',saved.text??saved.decided_by,`this question has a saved answer. To replace it, send this form with "replaces": ${saved.revision}`));

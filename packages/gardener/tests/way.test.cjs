@@ -178,7 +178,9 @@ test('the form for an answer takes only the words of the person: a field that it
  const r=g.way({...form,decided_by:'Gardener',level:'green'});
  assert.deepEqual([r.code,r.j.saved,r.j.faults.map(f=>f.field)],[1,[],['decided_by','level']]);assert.equal(g.files(),before);
  assert.match(r.j.faults[0].expected,/words of the person.*assignment-answer/);
- assert.deepEqual(r.j.form,form,'the form comes back without them');
+ assert.deepEqual({...r.j.form,words:form.words},form,'the form comes back without them');
+ // Sent again as it is, it must not save the words: they may be the Gardener's.
+ assert.deepEqual([g.way(r.j.form).code,g.files()],[1,before]);
  assert.match(g.run('way','--open').j.forms.answer.words,/assignment-answer/);
  // The way that it names: the Gardener's own answer stays its own.
  const own={text:'Yes.',decided_by:'Gardener',level:'green',basis:'the plan',authority_source:'the task',reversible:true,how_to_undo:'a newer answer',answered_at:at(3),revision:1};
@@ -222,7 +224,11 @@ const number=(g,send,shown)=>{
  }
  assert.equal(send(numbered({text:'No.',revision:2,supersedes:shown})).code,0);kept=g.files();
  // The first answer once more is not what is saved now: the person may have gone back to it.
- const back=send(numbered());assert.deepEqual([back.code,back.j.next_revision],[1,3],JSON.stringify(back.j).slice(0,300));assert.equal(g.files(),kept);
+ const back=send(numbered());assert.deepEqual([back.code,back.j.earlier_revision,back.j.next_revision],[1,1,undefined],JSON.stringify(back.j).slice(0,300));assert.match(back.j.detail,/arrived late/);assert.equal(g.files(),kept);
+ // The number of the replaced answer is taken as a text and as a number; an empty reading is none.
+ const later={text:'Later.',reading:undefined,revision:3,supersedes:typeof shown==='string'?2:'2'};
+ assert.equal(send(numbered(later)).code,0);kept=g.files();
+ assert.deepEqual(send(numbered({...later,reading:' '})).j.ok,true);assert.equal(g.files(),kept);
 };
 
 test('assignment-answer: a changed answer with an old number is refused with the number to give',{skip:needBase},async t=>{
@@ -264,4 +270,33 @@ test('parked --answered: words that it cannot keep are refused',{skip:needBase},
   assert.deepEqual([r.code,r.j.ok],[1,false],extra.join(' '));assert.match(r.j.detail,/not the words/);assert.equal(g.files(),before);
  }
  assert.equal(g.run('parked','--answered',key).code,0);
+});
+
+test('the answer to a question from the check of a result carries the card down, and accept-answer takes it',{skip:needBase},async t=>{
+ const below=await garden(t),above=await garden(t);above.task('all');below.task('page',{correlationId:'all',parent:{requestId:'all',link:'chat/top'}});
+ const held=below.run('accept-result','--spec',below.put('form.json',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
+  questionCard:{question:'Shall this be merged?',red_reason:'merge',options:[{option:'Yes',consequence:'On the site'},{option:'No',consequence:'It waits'}],recommendation:{answer:'Yes',reason:'The checks pass',reversible:true},sources_checked:[{source:'handoff',state:'read',finding:'silent'}]}})).j;
+ const {event}=held.assignmentEvent,came=above.run('assignment-event','--spec',above.put('form.json',{requestId:'all',event}));assert.equal(came.code,0,JSON.stringify(came.j).slice(0,400));
+ assert.equal(above.run('assignment-escalate','--spec',above.put('form.json',{requestId:'all',question:event.id,askedInChat:'May it be merged?',at:event.at})).j.status,'asked-in-chat');
+ const sent=above.way({kind:'answer',requestId:'all',question:event.id,words:'Yes.',reading:'Merge it.',how_to_undo:null});assert.equal(sent.code,0,JSON.stringify(sent.j).slice(0,400));
+ const line=sent.j.send.text.split('\n').find(l=>l.startsWith('Answered question card: '));assert.ok(line,sent.j.send.text);
+ const questionCard=JSON.parse(line.slice('Answered question card: '.length)),{answer}=questionCard;
+ const done=below.run('accept-answer','--spec',below.put('form.json',{requestId:'page',revision:'r1',at:answer.answered_at,answer,questionCard}));
+ assert.deepEqual([done.code,done.j.status,done.j.answer?.text],[0,'resumed','Yes.'],JSON.stringify(done.j).slice(0,400));
+});
+
+test('a linked asker that a crash left without the answer gets it by a repetition',{skip:needBase},async t=>{
+ for(const again of ['way','assignment-answer']){
+  const g=await garden(t);g.task('page');g.task('two');g.ask('page','q',false);
+  const card=g.api.wrapV1Question(g.api.readAssignment(g.root,'two'),{id:'q2',question:'And the other page?',evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+  const linked=g.api.recordEvent({project:g.root,requestId:'two',event:{id:'q2',event:'blocked',requestId:'two',evidence:'message 3',at:at(2),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(linked.status,'linked');
+  const file=path.join(g.root,g.api.recordPath('two')),before=fs.readFileSync(file,'utf8'),form={kind:'answer',requestId:'page',question:'q',words:'Yes.',reading:'Both.',how_to_undo:null};
+  assert.equal(g.way(form).code,0);fs.writeFileSync(file,before);
+  const saved=g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard.answer;
+  const r=again==='way'?g.way(form):g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(5),cardAnswer:saved}));
+  assert.equal(r.code,0,JSON.stringify(r.j).slice(0,400));
+  const own=g.api.readAssignment(g.root,'two').history;assert.equal(own.find(h=>h.id==='q2').questionCard.answer.text,'Yes.');assert.equal(own.filter(h=>h.kind==='answer').length,1);
+  assert.equal(g.api.readAssignment(g.root,'page').history.filter(h=>h.kind==='answer').length,1,'the first asker is not answered twice');
+  const kept=g.files();assert.equal(g.way(form).code,0);assert.equal(g.files(),kept);
+ }
 });

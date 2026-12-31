@@ -560,7 +560,9 @@ const linkedCard=(root,entry)=>entry?.linkedTo?readAssignment(root,entry.linkedT
 // the asker once, reaches every linked asker, and a later revision replaces it
 // (answer_history[]) without a second resume.
 export function relayAnswer({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted}){
- const root=projectRoot(project),incoming=questionCard&&typeof questionCard==='object'?questionCard:null,given=cardAnswer??incoming?.answer;
+ const root=projectRoot(project),incoming=questionCard&&typeof questionCard==='object'?questionCard:null;
+ let given=cardAnswer??incoming?.answer;
+ if(Number.isInteger(given?.supersedes))given={...given,supersedes:String(given.supersedes)};
  if(given===undefined||given===null){
   const missing=[['requestId',requestId],['question',question],['answer',answer],['answeredBy',answeredBy],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
   if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
@@ -609,16 +611,18 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
 
  if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  const current=card.answer;
- const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id});
+ const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id},card.answer_history);
  if(old?.refusal)return old.refusal;
  const kept=card.answer_notes||[],unsaved=old?[...(text(note)&&!kept.some(n=>n.note===note)?['note']:[]),...((incoming?.answer_notes||[]).some(n=>!kept.some(m=>sameContent(m,n)))?['answer_notes']:[])]:[];
- const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes ${current?.revision}.`,{requestId,request_id:card.request_id,next_revision:current?.revision+1});
+ const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes "${current?.revision}".`,{requestId,request_id:card.request_id,next_revision:current?.revision+1});
  if(other)return other;
- if(old)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
+ // A crash between two files can leave a linked asker without the answer: the repetition brings it there.
+ const behind=old?askers.filter(({ent})=>!sameContent(ent.questionCard.answer,current)):[];
+ if(old&&!behind.length)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
  const notes=[...(card.answer_notes||[])];for(const n of incoming?.answer_notes||[])if(!notes.some(m=>JSON.stringify(m)===JSON.stringify(n)))notes.push(n);
  const holder=record.ticket.caller;
- notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
- const next={...card,answer:{...given,text:plain},answer_notes:notes,...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
+ if(!old)notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
+ const next=old?card:{...card,answer:{...given,text:plain},answer_notes:notes,...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
  const deliveries=[],apply=(rec,ent,cardValue)=>{
   ent.questionCard=cardValue;
   const open=assignmentState(rec).openQuestion,resumes=Boolean(open&&open.eventId===ent.id);
@@ -627,10 +631,11 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   const to=answerTarget(rec,ent);
   deliveries.push({to,requestId:rec.requestId,question:ent.id,request_id:cardValue.request_id,revision:given.revision,resumed:resumes,relay:{to,requestId:rec.requestId,question:ent.id,answer:plain,questionCard:cardValue}});
  };
- apply(record,entry,next);
+ if(!old)apply(record,entry,next);
  // Every linked asker (same dedup_key or linked by judgement at this holder) gets every revision.
- for(const {rec,ent} of askers)apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
+ for(const {rec,ent} of old?behind:askers)apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
  const writes=[...new Set(saveAssignments(root,[...records.values()]))];
+ if(old)return {ok:true,status:'linked-askers-completed',detail:'This answer was recorded already, but not for every linked asker. Now it is.',request_id:card.request_id,revision:given.revision,state:assignmentState(record),linked:deliveries,...skippedRecords(skipped),writes};
  const [own,...linked]=deliveries;
  return {ok:true,status:current?'answer-replaced':'answer-relayed',to:own.to,resumed:own.resumed,request_id:card.request_id,revision:given.revision,state:assignmentState(record),relay:own.relay,linked,...skippedRecords(skipped),
   ...(given.level==='yellow'&&!current?{forwardForView:'yellow answer under ownership: also forward the card one hop up for the person\'s view (the top Gardener sets the advisory attention mark through Publisher)'}:{}),
@@ -692,12 +697,17 @@ export function wrapV1Question(record,event){
 const SAID=['text','reading','decided_by','level','basis','authority_source','reversible','how_to_undo'];
 // null: `given` is new. Else either the repetition of the saved answer, or a changed one with an old
 // number, which is refused with the number to give.
-export function oldNumber(current,given,ids={}){
+const said=v=>v===undefined||typeof v==='string'&&!v.trim()?null:v,changes=(a,b)=>SAID.filter(k=>said(a[k])!==said(b[k]));
+// `earlier`: the answers that the saved one has replaced.
+export function oldNumber(current,given,ids={},earlier=[]){
  if(!current||given.revision>current.revision)return null;
- const changed=SAID.filter(k=>(given[k]??null)!==(current[k]??null)),next=current.revision+1;
+ const changed=changes(given,current),next=current.revision+1,before=(earlier||[]).findLast(a=>!changes(given,a).length);
  if(!changed.length)return {repeated:true};
+ // An earlier answer that arrives late must not replace the newer one just because it gets a number.
+ if(before)return {refusal:{ok:false,status:'refused',reason:'answer-replaced-before',...ids,earlier_revision:before.revision,changed:false,writes:[],
+  detail:`This is what revision ${before.revision} said, and revision ${current.revision} has replaced it. Nothing was saved. If it only arrived late, leave it. Only if the one who decided went back to it, send it with revision ${next} and supersedes "${current.revision}".`}};
  return {refusal:{ok:false,status:'refused',reason:'answer-number-used',...ids,next_revision:next,changed:false,writes:[],
-  detail:`The saved answer is revision ${current.revision}, and this one differs in ${changed.join(', ')}. Nothing was saved. Send a changed answer with revision ${next} and supersedes ${current.revision}.`}};
+  detail:`The saved answer is revision ${current.revision}, and this one differs in ${changed.join(', ')}. Nothing was saved. Send a changed answer with revision ${next} and supersedes "${current.revision}".`}};
 }
 function answerProblems(a){
  if(!a||typeof a!=='object'||Array.isArray(a))return ['answer'];
@@ -708,7 +718,7 @@ function answerProblems(a){
  else if(a.level==='yellow'&&!a.reversible)bad.push('answer.reversible (a yellow answer needs a reversible option or stub)');
  if(text(a.answered_at)&&Number.isNaN(Date.parse(a.answered_at)))bad.push('answer.answered_at');
  if(!Number.isInteger(a.revision)||a.revision<1)bad.push('answer.revision');
- else if(a.revision>1&&!text(a.supersedes))bad.push('answer.supersedes');
+ else if(a.revision>1&&!text(a.supersedes)&&!Number.isInteger(a.supersedes))bad.push('answer.supersedes');
  return bad;
 }
 // Every readable record. A damaged one never blocks another job: it is left out and its
