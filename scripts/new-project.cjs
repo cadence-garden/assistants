@@ -1,7 +1,9 @@
 'use strict';
-// Can somebody still start a new project with the instructions of the last release, after the next one is out?
-// It runs each way that the released README names under "Install", twice: when only the new Assistant Base is out,
-// and when everything is out. Each time the project has one copy of Assistant Base, and the Gardener starts.
+// Can somebody start a new project while the next release goes out, and after it?
+// It runs the ways that a README of the Gardener names under "Install". When only the new Assistant Base is out: those of the
+// last release. When everything is out: those of this commit, and those of the last release that name no version of a process.
+// (An old page that names one asks for the newest Gardener beside an old process. That fits only by chance.)
+// Each time the project has one copy of Assistant Base, and the Gardener starts.
 // Usage: node scripts/new-project.cjs [<folder of another package that is released together with these>]...
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,15 +19,15 @@ const bash = process.platform === 'win32' ? path.join(process.env.ProgramFiles, 
 
 function ways(page) {
   const part = /^## Install\n([\s\S]*?)(?=^## )/m.exec(page)?.[1] ?? '', found = [...part.matchAll(/^```\w*\n([\s\S]*?)^```$/gm)].map(([, text]) => text);
-  assert(found.length, 'the released README names no way to install');
+  assert(found.length, 'the README names no way to install');
   for (const way of found) assert.match(way, / prepare --dest [\w-]+ /, 'a way that makes no new project');
   return found;
 }
-async function trial(label, folders, page) {
+async function trial(label, folders, list) {
   const place = await registry(), out = folders.map(folder => place.add(pack(folder, place.room)));
   console.log(`\n== ${label}: ${out.map(p => p.name + ' ' + p.version).join(', ')}`);
   try {
-    for (const [i, way] of ways(page).entries()) {
+    for (const [i, way] of list.entries()) {
       const at = path.join(place.room, 'way-' + (i + 1)), project = path.join(at, / prepare --dest ([\w-]+) /.exec(way)[1]);
       fs.mkdirSync(at);
       console.log(`\n-- way ${i + 1}\n${way}`);
@@ -43,10 +45,10 @@ async function trial(label, folders, page) {
   } finally { place.close(); }
 }
 async function main() {
-  const tag = git('describe', '--tags', '--abbrev=0', '--match', 'gardener-v*'), page = git('show', tag + ':packages/gardener/README.md');
+  const tag = git('describe', '--tags', '--abbrev=0', '--match', 'gardener-v*'), released = ways(git('show', tag + ':packages/gardener/README.md')), next = ways(fs.readFileSync(path.join(root, 'packages/gardener/README.md'), 'utf8').replaceAll('\r\n', '\n'));
   console.log('Instructions of ' + tag);
   const packages = path.join(root, 'packages'), all = order(read([packages])).map(p => path.join(packages, p.name.split('/')[1]));
-  await trial('only the new Assistant Base is out', [path.join(packages, 'assistant-base')], page);
-  await trial('everything is out', [...all, ...process.argv.slice(2).map(folder => path.resolve(folder))], page);
+  await trial('only the new Assistant Base is out', [path.join(packages, 'assistant-base')], released);
+  await trial('everything is out', [...all, ...process.argv.slice(2).map(folder => path.resolve(folder))], [...next, ...released.filter(way => !/ --plant /.test(way) && !next.includes(way))]);
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

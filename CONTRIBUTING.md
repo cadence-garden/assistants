@@ -57,4 +57,4 @@ under test. The tests above need a clean checkout: run them in a second one, or 
   trusted publishing and provenance.
 - Before a release, CI tries two things with a registry of its own, without publishing: the way of
   the release for every package (`scripts/release-rehearsal.cjs`), and new projects made by the
-  instructions of the last release (`scripts/new-project.cjs`).
+  instructions of the last release and of this commit (`scripts/new-project.cjs`).

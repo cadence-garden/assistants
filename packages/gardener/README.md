@@ -67,7 +67,7 @@ For several tasks side by side, see [Hubs and lanes](docs/hubs-and-lanes.md).
 Start with Agentic Scrum in one step:
 
 ```
-npx -y @cadence-garden/gardener@latest prepare --dest my-garden --create --plant 0.2.0 --plant-package @cadence-garden/agentic-scrum --install
+npx -y @cadence-garden/gardener@latest prepare --dest my-garden --create --plant 0.3.0 --plant-package @cadence-garden/agentic-scrum --install
 cd my-garden
 npx cadence-gardener bootstrap
 npx cadence-gardener doctor

@@ -59,8 +59,9 @@ test('one more template is one more entry in the list', t => {
 test('a changed template needs its earlier revision and a new version; a role pinned to the earlier one still loads', t => {
   const {at, write, load} = workspace(t, list => { list['qa-engineer'].title = 'Quality Engineer'; });
   const old = templates.find(x => x.name === 'qa-engineer').revision;
-  for (const check of [true, false]) assert.throws(() => run({at, check}), {message: `qa-engineer changed: add its earlier revision "${old}" to priorRevisions in profession-templates.json\nqa-engineer changed: raise its version 0.1.0 in profession-templates.json`});
-  write(list => Object.assign(list['qa-engineer'], {version: '0.1.1', priorRevisions: [old]}));
+  const {version} = JSON.parse(fs.readFileSync(path.join(root, 'profession-templates.json'), 'utf8'))['qa-engineer'], next = version.replace(/\d+$/, n => Number(n) + 1);
+  for (const check of [true, false]) assert.throws(() => run({at, check}), {message: `qa-engineer changed: add its earlier revision "${old}" to priorRevisions in profession-templates.json\nqa-engineer changed: raise its version ${version} in profession-templates.json`});
+  write(list => Object.assign(list['qa-engineer'], {version: next, priorRevisions: [old]}));
   run({at});
   const parent = load('qa-engineer'), folder = path.join(at, 'child');
   fs.mkdirSync(path.join(folder, 'payload'), {recursive: true});
