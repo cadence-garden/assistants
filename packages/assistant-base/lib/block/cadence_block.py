@@ -16,8 +16,22 @@ WORDS = ('$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minIt
 TYPES = ('string', 'integer', 'number', 'boolean', 'object', 'array', 'null')
 GAP = r'\s\u0085\ufeff\u001c-\u001f'
 SHOWN = 100  # more signs of a value are not shown
+KNOWN_KEY = re.compile(r'(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8}|-----BEGIN|(?:[Bb]earer|[Bb]asic) [A-Za-z0-9._~+/=-]{8}|://[^' + GAP + r'/@]*:[^' + GAP + '/@]+@')
+KEY_NAME = re.compile('passw|passphrase|secret|token|credential|authorization|api[-_]?key|private[-_]?key', re.I | re.A)
 INPUT, FILE, NOTHING = '(input)', '(file)', 'nothing'
 SAFE = 2 ** 53 - 1
+
+
+def _long_keys(v):
+    return [run for run in re.findall('[A-Za-z0-9_+=]{20,}', v) if re.search('[0-9]', run) and re.search('[A-Za-z]', run)]
+
+
+def _is_key(v):
+    return KNOWN_KEY.search(v) is not None or bool(_long_keys(v))
+
+
+def _name_of(v):
+    return f'(a name of {len(v)} signs, not shown)' if _is_key(v) else v
 
 
 def _blank(v):
@@ -79,7 +93,7 @@ def _cut(words):
     return words[:SHOWN] + '…' if len(words) > SHOWN else words
 
 
-def show(value, schema=None):
+def show(value, schema=None, name=''):
     """What stood there, short enough for an answer. Records and lists are named, not repeated."""
     if (schema or {}).get('writeOnly'):
         return '(not shown)'
@@ -87,9 +101,13 @@ def show(value, schema=None):
     if kind == 'object' and not isinstance(value, dict):
         return _json(_cut(str(value)))  # such as a day in YAML
     if kind == 'object':
-        return _cut(f"a record with {', '.join(_order(value))}") if value else 'an empty record'
+        return _cut(f"a record with {', '.join(map(_name_of, _order(value)))}") if value else 'an empty record'
     if kind == 'array':
         return f'a list of {len(value)}' if value else 'an empty list'
+    if kind == 'string' and value != '' and (_is_key(value) or KEY_NAME.search(name)):
+        return f'a text of {len(value)} signs, not shown: it may be a key or a token'
+    if kind in ('number', 'integer') and KEY_NAME.search(name):
+        return 'a number, not shown: it may be a key or a token'
     if kind == 'number':
         if abs(value) > SAFE:
             return 'a very large number'
@@ -181,7 +199,7 @@ class Block:
         kind, types = _type(value), _list(s.get('type'))
 
         def fault(what, words=None):
-            return [{'field': field, 'kind': what, 'found': show(value, s), 'expected': words or expected(s)}]
+            return [{'field': field, 'kind': what, 'found': show(value, s, field), 'expected': words or expected(s)}]
         if value == _placeholder(s):
             return fault('value', f'the placeholder replaced by {expected(s)}')
         if types and kind not in types and not (kind == 'integer' and 'number' in types):
@@ -211,12 +229,12 @@ class Block:
             for one in _order(one for one in value if isinstance(one, str) and one not in names):
                 other = _meant(one, [known for known in names if known not in value])
                 words = f'not here: it comes from {elsewhere[one]}' if one in elsewhere else 'no such field' + (f'; did you mean {other}?' if other else '')
-                faults.append({'field': _below(field, one), 'kind': 'unknown', 'found': show(value[one]), 'expected': words})
+                faults.append({'field': _below(field, _name_of(one)), 'kind': 'unknown', 'found': show(value[one], None, one), 'expected': words})
         for rule in s.get('allOf', []):
             on, then = rule['if']['properties'], rule['then']
             if not all(one in value and not self._check(sub, value[one]) for one, sub in on.items()):
                 continue
-            because = ', because ' + ' and '.join(f'{one} is {show(value[one], self._real(names[one]))}' for one in on)
+            because = ', because ' + ' and '.join(f'{one} is {show(value[one], self._real(names[one]), one)}' for one in on)
             for one, sub in then.get('properties', {}).items():
                 at = _below(field, one)
                 if any(known['field'] == at or known['field'].startswith((at + '.', at + '[')) for known in faults):
@@ -225,7 +243,7 @@ class Block:
                     if one in then.get('required', []):
                         faults.append({'field': at, 'kind': 'conflict', 'found': NOTHING, 'expected': expected(self._real(sub)) + because})
                 elif sub is False:
-                    faults.append({'field': at, 'kind': 'conflict', 'found': show(value[one], self._real(names[one])), 'expected': 'no such field' + because})
+                    faults.append({'field': at, 'kind': 'conflict', 'found': show(value[one], self._real(names[one]), one), 'expected': 'no such field' + because})
                 else:
                     faults += [{**found, 'kind': 'conflict', 'expected': found['expected'] + because} for found in self._check(sub, value[one], at)]
         return faults
@@ -252,7 +270,9 @@ class Block:
                     there = False
                     break
             if there:
-                found = show(value, s)
+                found = show(value, s, field)
+        if KNOWN_KEY.search(words) or any(not re.fullmatch('[0-9a-f]{64}', run) for run in _long_keys(words)):
+            words = f"{self.name}{'' if op is None else f' {op}'}: refused. The reason holds a word that may be a key or a token, so it is not shown"
         example = self.operations[op].get('example') if op in self.operations else None
         return {'ok': False, 'error': words, 'faults': [{'field': field, 'kind': 'state', 'found': found, 'expected': words}], 'example': example}
 
