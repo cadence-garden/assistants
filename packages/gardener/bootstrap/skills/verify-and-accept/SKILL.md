@@ -85,10 +85,12 @@ evidence links, decision and next owner.
   resumes acceptance once, then rerun `accept-result` for that revision, or for the
   newer one if one was delivered meanwhile. A later
   answer is applied through `how_to_undo`, with no second resume. A `red_reason`
-  card is answered only with the person's `human_escalation` receipt. No Publisher
-  (`.cadence/publisher/bindings/` is missing or empty): ask the person in the chat and record
-  it with `accept-answer` and `{requestId, revision, askedInChat, at}` (the words you used).
-  Then send the `answer`: `text` the person's words unchanged, `reading` how you understand
+  card is answered only by the person, after the Publisher's receipt (`humanEscalation`).
+  Where the project takes the chat (`cadence.personQuestions` in `package.json` is `"chat"`, or
+  is not there and `.cadence/publisher/bindings/` is missing or empty): ask the person in the
+  chat and record it with `accept-answer` and `{requestId, revision, askedInChat, at}` (the words
+  you used).
+  Either way the `answer` holds: `text` the person's words unchanged, `reading` how you understand
   them, `decided_by` "the person", `level` red, `answered_at` after the question. If the
   assignment is cancelled while the card is open, the card closes unanswered
   and acceptance never resumes.

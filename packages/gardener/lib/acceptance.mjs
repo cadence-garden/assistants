@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,askedInChat} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,chatClosed,askedInChat} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 
 // The question escalation card and its ticket-check rules, from the
@@ -230,7 +230,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  if(asking){
   if(record.parent)return {ok:false,status:'not-top-gardener',request_id:card.request_id,detail:'Only the top Gardener asks the person; send the card to your caller Gardener.',writes:[]};
   const put=askInChat(root,card,words,at);
-  if(!put)return {ok:false,status:'refused',request_id:card.request_id,detail:'The chat counts only for a card with red_reason in a project without a Publisher. With a Publisher, or when its bindings folder cannot be read, the receipt in humanEscalation is needed.',writes:[]};
+  if(!put)return {ok:false,status:'refused',request_id:card.request_id,detail:`The chat counts only for a card with red_reason, and only where the project takes it; else the receipt in humanEscalation is needed. ${chatClosed(root)}`.trim(),writes:[]};
   if(put.missing)return {ok:false,status:'returned-unexecuted',missing:put.missing,writes:[]};
   const file=saveAssignment(root,record);
   return {ok:true,status:'asked-in-chat',asked_in_chat:put.asked,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; then send accept-answer again with answer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};

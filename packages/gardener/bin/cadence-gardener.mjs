@@ -247,6 +247,8 @@ function usualWay(root){
  if(positional.length>1||(positional.length&&flags.open===true))throw Error('way takes one form, or --open, or nothing.');
  const form=positional.length?selectedJson(root,positional[0]):undefined,project=typeof flags.project==='string'?['--project',flags.project]:[];
  const ask=(...args)=>{const r=conduct(root,[...args,...project]);if(!r.ok)throw Error(r.error);return r;};
+ // `conduct` divides its texts into parts; the paths of the project's own come from the whole choice.
+ const own=context=>({projectTexts:loadInstalledContext(root,{profile:'contextual',contexts:[context]}).resources.filter(r=>r.layer==='project').map(r=>({path:path.relative(root,r.absolute).split(path.sep).join('/'),characters:r.content.length}))});
  const start=ticket=>{
   const {role,c,load,planned,error}=ticketStart(root,ticket);
   if(c&&!c.ok)return {fault:{field:ticket.recipient===undefined?'document':'recipient',found:ticket.recipient??role,expected:c.error??c.detail??'a role that you may call'}};
@@ -258,7 +260,7 @@ function usualWay(root){
   return {operation:markedOperation(ticket.operation),lines:[FIRST(load)],...(planned?{remark:plannedNote(planned.id)}:{})};
  };
  const r=way({project:root,now:new Date().toISOString(),open:flags.open===true,start,testMode:executionModeState(),limit:answerLimit()-1,
-  ...(form===undefined?flags.open===true?{}:{conduct:ask('--contexts','request.receive')}:{form,...(form?.kind==='hand-on'?{helpers:ask('--text','helpers')}:{})})});
+  ...(form===undefined?flags.open===true?{}:{conduct:ask('--contexts','request.receive'),...own('request.receive')}:{form,...(form?.kind==='hand-on'?{helpers:ask('--text','helpers'),...own('task.delegate')}:{})})});
  out(r,r.ok?0:1);
 }
 function setup(root){

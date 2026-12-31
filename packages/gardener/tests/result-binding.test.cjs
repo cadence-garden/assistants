@@ -34,7 +34,7 @@ async function fixture(t){
    recommendation:{answer:'Keep the scope',reason:'No further access required',reversible:true}}});
  const answer=receipt=>answerAcceptanceQuestion({project,requestId,revision:'r1',at:'2026-01-01T00:05:00Z',
   humanEscalation:receipt?{publisher_receipt:receipt}:undefined,
-  answer:{revision:1,decided_by:'owner',basis:'Retain read-only review',authority_source:'caller',
+  answer:{revision:1,text:'Keep the scope.',reading:'The scope stays.',decided_by:'the person',basis:'Retain read-only review',authority_source:'caller',
    reversible:true,how_to_undo:'Stop review',level:'red',answered_at:'2026-01-01T00:04:00Z'}});
  const reopen=()=>requestRevision({project,requestId,requestedBy:'caller',reason:'Review an updated document',at:'2026-01-02T00:00:00Z'});
  const reply=more=>answerAcceptanceQuestion({project,requestId,revision:'r1',at:'2026-01-01T00:09:00Z',...more});
@@ -171,7 +171,7 @@ test('without a Publisher the person answers an acceptance question after it was
  for(const [more,why] of [[{decided_by:'Gardener'},/decided_by/],[{level:'green'},/level/],[{text:undefined},/text/],[{reading:' '},/reading/],[{answered_at:'2026-01-01T00:02:00Z'},/answered_at/]]){
   const r=reply({answer:{...said,...more}});assert.equal(r.status,'refused');assert.match(r.detail,why);assert.equal(r.resume,null);
  }
- assert.equal(answer().status,'refused','the answer of somebody else');
+ {const {text,reading,...without}=said;assert.equal(reply({answer:without}).status,'refused','an answer without the words');}
  assert.equal(snapshot(),recorded);
  const r=reply({answer:said});
  assert.equal(r.status,'resumed',JSON.stringify(r));assert.deepEqual([r.answer.text,r.answer.reading],['Keep it. ','The scope stays.']);
@@ -191,4 +191,16 @@ for(const there of ['a Publisher','a file in place of the folder'])test(`${there
  assert.equal(reply({answer:said}).status,'refused');
  assert.equal(snapshot(),before);assert.equal(before===open,there!=='a Publisher');
  assert.equal(answer('receipt').status,'resumed');
+});
+
+test('an acceptance question takes the chat beside a Publisher where the project states it',{skip:needBase},async t=>{
+ const {project,ask,reply}=await fixture(t);
+ ask();
+ const folder=path.join(project,'.cadence','publisher','bindings'),file=path.join(project,'package.json'),state=way=>fs.writeFileSync(file,JSON.stringify({cadence:{personQuestions:way}}));
+ fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'site.yaml'),'method: website\n');
+ assert.match(reply(asked).detail,/cadence\.personQuestions in package\.json/);
+ for(const way of ['mark','both']){state(way);assert.equal(reply(asked).status,'refused');}
+ state('chat');assert.equal(reply(asked).status,'asked-in-chat');
+ state('both');assert.equal(reply({answer:said}).status,'refused');
+ state('chat');assert.equal(reply({answer:said}).status,'resumed');
 });

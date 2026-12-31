@@ -18,7 +18,7 @@ async function garden(t,additions=[]){
   return name;
  };
  put('package.json',{name:'garden',private:true,scripts:{gardener:'cadence-gardener'},dependencies:{'@cadence-garden/gardener':require('../package.json').version},
-  ...(additions.length?{cadence:{projectAdditions:additions.map(([name,content])=>({path:put(name,content),contexts:['request.receive'],required:true}))}}:{})});
+  ...(additions.length?{cadence:{projectAdditions:additions.map(([name,content,contexts=['request.receive']])=>({path:put(name,content),contexts,required:true}))}}:{})});
  const start=(args,env={})=>{const r=spawnSync(process.execPath,[bin,...args],{cwd:root,encoding:'utf8',windowsHide:true,env:{...process.env,CADENCE_UNATTENDED:'',CADENCE_EXECUTION_MODE:'',CADENCE_OUTPUT_LIMIT:'',BASH_MAX_OUTPUT_LENGTH:'',...env}});return {code:r.status,length:r.stdout.length,j:JSON.parse(r.stdout)};};
  const run=(...args)=>start(args),way=(form,env)=>start(['way',put('form.json',form)],env);
  const files=()=>fs.readdirSync(root,{recursive:true,withFileTypes:true}).filter(f=>f.isFile()&&!f.parentPath.includes('node_modules')&&f.name!=='form.json').map(f=>path.join(f.parentPath,f.name)).sort().map(f=>f+'\n'+fs.readFileSync(f,'utf8')).join('\n');
@@ -44,12 +44,27 @@ test('without a form: what is open and the rules, below the limit, and no file c
  for(let i=0;i<8;i++)g.ask('page-'+(i+10),'q',false,`${i}: ${'a long question '.repeat(40)}`);
  const before=g.files(),{code,length,j}=g.run('way');
  assert.equal(code,0);assert.ok(length<=24000,`${length} characters`);assert.equal(g.files(),before);
- assert.deepEqual(Object.keys(j),['ok','open','forms','rules','later']);
+ assert.deepEqual(Object.keys(j),['ok','open','forms','rules','project_rules','later']);
  assert.equal(j.open.questions.length+j.open.left_out.questions,8);assert.equal(j.open.tasks.length+j.open.left_out.tasks,30);
  const conduct=g.run('conduct','--contexts','request.receive').j,name=r=>r.path;
- for(const r of conduct.resources)assert.ok(j.rules.resources.some(x=>x.path===r.path)||j.later.read_files.some(x=>x.startsWith(r.path)),name(r));
+ for(const r of conduct.resources)assert.ok(j.rules.resources.some(x=>x.path===r.path)||[...j.later.read_files,...j.project_rules.files].some(x=>x.startsWith(r.path)),name(r));
  assert.ok(j.rules.resources.some(r=>r.path.endsWith('core.md')));
  assert.match(j.later.by_need[0],/conduct --text <name>/,'the commands for later belong to conduct');assert.doesNotMatch(j.later.by_need.join(),/ way /);
+});
+
+test('every text of the project that belongs to the step is there or named by its path',{skip:needBase},async t=>{
+ const both=['request.receive','task.delegate'],g=await garden(t,[...Array(6).keys()].map(i=>[`docs/rule-${i}.md`,`Rule ${i} of this garden.\n`.repeat(150+i*60),i<4?both:i===4?['request.receive']:['task.delegate']]));
+ const named=j=>(j.project_rules?.files??[]).map(f=>f.split(' (')[0]),whole=list=>(list??[]).filter(r=>!r.piece).map(r=>r.path);
+ for(const [r,mine,other] of [[g.run('way'),4,5],[g.way({kind:'hand-on',recipient:'Writer'}),5,4]]){
+  assert.equal(r.code,0);const there=[...named(r.j),...whole(r.j.rules.resources)];
+  for(const i of [0,1,2,3,mine])assert.equal(there.filter(x=>x===`docs/rule-${i}.md`).length,1,`rule ${i} in ${there}`);
+  assert.ok(!there.includes(`docs/rule-${other}.md`));assert.equal(r.j.project_rules.left_out,undefined);
+ }
+ assert.ok(g.run('way').length<=24000);
+ // Where the paths have no room either, the answer says how many are missing.
+ const many=await garden(t,[...Array(200).keys()].map(i=>[`docs/a-rather-long-name-for-a-rule-of-this-garden-${i}.md`,'A rule.\n'])),{j,length}=many.run('way');
+ assert.ok(length<=24000,`${length} characters`);assert.ok(j.project_rules.left_out>0);
+ assert.ok(j.project_rules.left_out+named(j).length+whole(j.rules.resources).filter(x=>x.startsWith('docs/')).length>=200);
 });
 
 test('--open leaves out the rules; a wrong call is an error; the command is in the list',{skip:needBase},async t=>{

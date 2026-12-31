@@ -226,9 +226,9 @@ export function checkedAssignment(root,requestId){
   return {failure:{ok:false,status:'binding-mismatch',requestId,detail:error.message,responsibility:'sender',writes:[]}};
  }
 }
-// The only writer of these records, so what it refuses no command can save, now or later: answering a
-// card with red_reason while that card holds neither the Publisher's receipt nor the record of the
-// chat. An answer that is in the file already is left alone, however it got there.
+// The only writer of these records, so what it refuses no command can save, now or later: on a card
+// with red_reason any answer but the person's own, and that one too while the card holds neither the
+// Publisher's receipt nor the record of the chat. An answer in the file already is left alone.
 export function saveAssignments(root,records){
  for(const record of records){const problem=answerWithoutPerson(root,record);if(problem)throw Object.assign(Error(`Nothing was saved. ${problem}`),{code:'PERSON_NOT_ASKED'});}
  return records.map(record=>{
@@ -252,8 +252,11 @@ function answerWithoutPerson(root,record){
   if(!card.red_reason&&!was?.card.red_reason)continue;
   const answer=card.answer&&!same(card.answer,was?.card.answer)?card.answer:null,added=lines.filter(l=>!was?.lines.some(o=>same(o,l))),shortened=short&&!was?.short;
   if(!answer&&!added.length&&!shortened)continue;
-  const asked=askedInChat(card),fromChat=asked&&!shortened&&!personAnswerGaps(card.answer,asked).length&&added.every(l=>l.answeredBy===PERSON&&l.answer===card.answer.text&&l.revision===card.answer.revision);
-  if(added.some(l=>l.stub)||!wentToPerson(card)&&!fromChat)return `Job ${record.requestId}, ${key}: only the person answers it (${card.red_reason??was.card.red_reason}), and its card does not show that the person was asked.`;
+  const asked=askingOf(card),only=`Job ${record.requestId}, ${key}: only the person answers it (${card.red_reason??was.card.red_reason})`;
+  if(!asked)return `${only}, and its card does not show that the person was asked. Ask with assignment-escalate, then send the person's words with assignment-answer as cardAnswer.`;
+  const gaps=personAnswerGaps(card.answer,asked);
+  if(gaps.length||shortened||added.some(l=>l.stub||l.answeredBy!==PERSON||l.answer!==card.answer.text||l.revision!==card.answer.revision))
+   return `${only}. Send their words with assignment-answer as cardAnswer${gaps.length?`; it lacks ${gaps.join('; ')}`:''}.`;
  }
  return null;
 }
@@ -454,12 +457,14 @@ export function recordEvent({project,requestId,event}){
 // A card carrying red_reason is answered only after it went to the person. saveAssignments holds that
 // for every way; both forms of an answer ask here before, for a refusal that says what to do. Each of
 // `cards` needs its own proof.
-// The Publisher's receipt shows it. Without a Publisher the top Gardener records on the card what
-// it asked in the chat (`asked_in_chat`), and then only the person's own words count, as a cardAnswer.
+// The Publisher's receipt shows it, or without a Publisher the record of what the top Gardener asked
+// in the chat (`asked_in_chat`). Then only the person's own words count, as a cardAnswer.
 const hasReceipt=card=>text(card?.human_escalation?.publisher_receipt);
 // A receipt counts only on the card that needs the person, and never when it was a mere notice.
 export const askedByReceipt=escalation=>text(escalation?.publisher_receipt)&&escalation.level!=='yellow';
 const wentToPerson=card=>Boolean(card?.red_reason)&&askedByReceipt(card.human_escalation);
+// When the person was asked, as the card shows it; null where it does not.
+const askingOf=card=>wentToPerson(card)?{at:card.human_escalation.raised_at}:card?.red_reason?askedInChat(card):null;
 const cardsOf=(records,requestId)=>records.flatMap(r=>(r.history||[]).filter(h=>h.questionCard?.request_id===requestId).map(h=>h.questionCard));
 const plainWords=q=>String(q??'').toLowerCase().replace(/\s+/g,' ').trim();
 const sameQuestion=(a,b)=>plainWords(a.question)===plainWords(b.question)&&(a.request_id===b.request_id||a.dedup_key===b.dedup_key);
@@ -481,29 +486,48 @@ function publisherThere(root){
   return fs.readdirSync(at).length?'yes':'no';
  }catch{return 'unknown';}
 }
+// The project states in its package.json which way holds for its questions to the person: "chat" or
+// "mark" (the Publisher's receipt). Without it the chat is open only where no Publisher is.
+const SETTING='cadence.personQuestions in package.json';
+function statedWay(root){
+ const file=path.join(root,'package.json');
+ try{
+  if(!stat(file))return {};
+  const own=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))?.cadence;
+  if(!own||typeof own!=='object'||!Object.hasOwn(own,'personQuestions'))return {};
+  return ['chat','mark'].includes(own.personQuestions)?{way:own.personQuestions}:{wrong:`${SETTING} holds neither "chat" nor "mark". Until it does, no answer to a question for the person is taken.`};
+ }catch{return {wrong:`package.json cannot be read, so ${SETTING} is not known. Until it is, no answer to a question for the person is taken.`};}
+}
+const chatOpen=root=>{const s=statedWay(root);return s.way==='chat'||!s.way&&!s.wrong&&publisherThere(root)==='no';};
+// What a closed way through the chat has to say: the faulty value, or the setting that is not there.
+export const chatClosed=root=>{const s=statedWay(root);return s.wrong??(s.way?'':`Without a receipt: if this project puts such questions to the person in the chat, it states that with ${SETTING}: "chat". That is the person's decision.`);};
 const PERSON='the person';
-// What an answer from the chat lacks to be the person's own answer to what was asked.
+// What an answer lacks to be the person's own answer to what was asked. A receipt without a time only
+// asks for some time of the answer.
 const personAnswerGaps=(given,asked)=>[[given?.decided_by===PERSON,'decided_by: "the person"'],[given?.level==='red','level: "red"'],[text(given?.text),'text: the words of the person'],[text(given?.reading),'reading: how you understand them'],
- [Date.parse(given?.answered_at)>=Date.parse(asked.at),`answered_at: not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
-// `by`: the command that records what was asked; `field`: where it takes the answer.
-export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field='cardAnswer'}={}){
- for(const red of cards.filter(c=>c?.red_reason&&!wentToPerson(c))){
+ [Number.isNaN(Date.parse(asked.at))?!Number.isNaN(Date.parse(given?.answered_at)):Date.parse(given?.answered_at)>=Date.parse(asked.at),`answered_at: the full time, not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
+// `by`: the command that records what was asked; `field`: where it takes the answer; `below`: another
+// Gardener is above, so that nobody is asked from here.
+export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field='cardAnswer',below=false}={}){
+ for(const red of cards.filter(c=>c?.red_reason)){
   const other=red.request_id&&ids.request_id&&red.request_id!==ids.request_id?` It is the linked card ${red.request_id}.`:'';
   const refuse=detail=>({ok:false,status:'refused',reason:'red-item-needs-human-escalation',detail:detail+other,...ids,changed:false,writes:[]});
-  const asked=askedInChat(red);
-  if(publisherThere(root)!=='no')return refuse(`A card carrying red_reason (${red.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt.`);
-  if(!given)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: put it to the person, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
-  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
+  const asked=askingOf(red),receipt=wentToPerson(red);
+  if(other&&below&&!asked)return refuse(`This answer would reach a linked card that asks the person something else (${red.red_reason}). Close ${ids.request_id} with assignment-close, then send both questions up, each on its own.`);
+  const {wrong:faulty}=statedWay(root);if(faulty)return refuse(faulty);
+  if(!receipt&&!chatOpen(root))return refuse(`A card carrying red_reason (${red.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt. ${chatClosed(root)}`.trim());
+  if(!given)return refuse(receipt?`Only the person answers this card (${red.red_reason}). Send the person's words as ${field}; this short form never answers it.`:`Only the person answers this card (${red.red_reason}). Put it to the person in the chat, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
+  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
   const wrong=personAnswerGaps(given,asked);
-  if(wrong.length)return refuse(`The person's answer from the chat needs in ${field}: ${wrong.join('; ')}.`);
+  if(wrong.length)return refuse(`Only the person answers this card (${red.red_reason}). Their answer needs in ${field}: ${wrong.join('; ')}.`);
  }
  return null;
 }
 export const askedInChat=card=>text(card?.asked_in_chat?.words)&&!Number.isNaN(Date.parse(card.asked_in_chat.at))?card.asked_in_chat:null;
 // Puts the question as it was asked in the chat on the card, in memory only. Null where this way is
-// closed: the card is not for the person alone, or a Publisher is there or may be.
+// closed: the card is not for the person alone, or the project does not take the chat.
 export function askInChat(root,card,words,at){
- if(!card.red_reason||publisherThere(root)!=='no')return null;
+ if(!card.red_reason||!chatOpen(root))return null;
  const missing=[['askedInChat',text(words)],['at',text(at)&&!Number.isNaN(Date.parse(at))]].filter(([,ok])=>!ok).map(([k])=>k);
  if(missing.length)return {missing};
  card.asked_in_chat={words,at};
@@ -520,7 +544,7 @@ export function personCheck(root,records,record,entry,given){
  if(cards[0]&&!cards[0].red_reason&&reason)cards[0].red_reason=reason;
  for(const c of cards)takeOverProof(c,[...cards,...copies]);
  const refusal=needsPerson(root,cards,{requestId:record.requestId,request_id:entry.questionCard?.request_id},{given}),red=cards.filter(c=>c.red_reason);
- return {personOnly:red.length>0,put:red.length>0&&!refusal&&red.every(c=>wentToPerson(c)||askedInChat(c)),refusal};
+ return {personOnly:red.length>0,put:red.length>0&&!refusal&&red.every(askingOf),refusal};
 }
 const linkedCard=(root,entry)=>entry?.linkedTo?readAssignment(root,entry.linkedTo.requestId)?.history?.find(h=>h.id===entry.linkedTo.eventId)?.questionCard:undefined;
 
@@ -570,10 +594,10 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  const reason=copies.find(c=>c.red_reason)?.red_reason;if(!card.red_reason&&reason)card.red_reason=reason;
  const cards=[card,...askers.map(a=>a.ent.questionCard)];
  for(const c of cards)takeOverProof(c,[...cards,...copies]);
- const refusal=needsPerson(root,cards,{requestId,request_id:card.request_id},{given});
+ const refusal=needsPerson(root,cards,{requestId,request_id:card.request_id},{given,below:Boolean(record.parent)});
  if(refusal)return refusal;
- // From the chat: the words and the name are the person's, whatever stands beside the cardAnswer.
- if(cards.some(c=>c.red_reason&&!wentToPerson(c))){plain=given.text;by=given.decided_by;}
+ // The words and the name are the person's, whatever stands beside the cardAnswer.
+ if(cards.some(c=>c.red_reason)){plain=given.text;by=given.decided_by;}
 
  if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  const current=card.answer;
@@ -745,9 +769,9 @@ function receiveCard(root,record,e){
   const areas=ownedAreas(root,record);
   if(!areas.includes(card.area))return stop({ok:false,status:'returned-unexecuted',reason:SENDER_NOT_CHILD,requestId:card.request_id,missing:[],sender,area:card.area,rightOwner:`the owner of area ${card.area} (${holder} owns ${areas.join(', ')||'no area'})`,responsibility:'sender'});
  }
- // Only the top Gardener records that the person was asked: a receipt that comes with a
- // question counts only when the ledger already holds it for this card, and as it stands there.
- const kept=text(card.human_escalation?.publisher_receipt)&&cardsOf(ledger(root,skipped),card.request_id).find(c=>c.human_escalation?.publisher_receipt===card.human_escalation.publisher_receipt);
+ // Only the top Gardener records that the person was asked: a receipt that comes with a question
+ // counts only when the ledger holds it for this card with the same words, and as it stands there.
+ const kept=text(card.human_escalation?.publisher_receipt)&&cardsOf(ledger(root,skipped),card.request_id).find(c=>sameQuestion(c,card)&&c.human_escalation?.publisher_receipt===card.human_escalation.publisher_receipt);
  if(kept)card.human_escalation=structuredClone(kept.human_escalation);else delete card.human_escalation;
  delete card.asked_in_chat;
  // Nor is a question for the person answered or closed by the one who asks it.
@@ -772,7 +796,7 @@ function receiveCard(root,record,e){
  }
  // A question for the person waits only with one for the person that asks the same, and takes
  // only an answer that was given after the person was asked.
- const afterAsking=c=>wentToPerson(c)&&!(Date.parse(c.answer?.answered_at)<Date.parse(c.human_escalation.raised_at));
+ const afterAsking=c=>wentToPerson(c)&&!personAnswerGaps(c.answer,askingOf(c)).length;
  const ordinary=Boolean(card.red_reason&&match&&(!sameQuestion(card,match.card)||(match.state==='open'?!match.card.red_reason:!afterAsking(match.card))));
  if(ordinary&&judged)return stop({ok:false,status:'refused',reason:'red-item-needs-human-escalation',request_id:card.request_id,detail:`This card carries red_reason (${card.red_reason}) and ${match.request_id} is an ordinary card or asks something else. Send it without linkTo.`});
  if(ordinary)match=match.state==='closed'?{...match,ordinary}:null;
@@ -840,8 +864,10 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  // A red card of which the person only got a notice can still be put to them.
  if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card)))return {ok:true,status:'already-escalated',human_escalation:card.human_escalation,changed:false,writes:[]};
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
- // Without a Publisher no mark and no receipt can exist: the card records what was asked in the chat.
- const inChat=level==='red'&&(bindings?.attention_mark??null)===null&&publisherThere(root)==='no';
+ if(level==='red'&&card.red_reason&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};
+ // Where the chat is open, the card records what was asked there. A mark in the call closes it only
+ // where the project itself states nothing.
+ const inChat=level==='red'&&chatOpen(root)&&(statedWay(root).way==='chat'||(bindings?.attention_mark??null)===null);
  const put=words!==undefined&&inChat?askInChat(root,card,words,at):null;
  if(put){
   if(put.missing)return {ok:false,status:'returned-unexecuted',missing:put.missing,changed:false,writes:[]};
@@ -862,7 +888,7 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  }
  if(!text(mark)){
   const g=attentionGap(root,record,card,level,'bindings.attention_mark',at,{detail:'No attention mark is bound for this deployment.'});
-  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g,...(card.red_reason&&level==='red'?{next:inChat?'No Publisher is here: ask the person in the chat, then send this again with askedInChat (the words you used) and at.':'A Publisher is bound here, or its folder cannot be read, so an answer from the chat is not taken: bind attention_mark, then send this again.'}:{})};
+  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g,...(card.red_reason&&level==='red'?{next:inChat?'Ask the person in the chat, then send this again with askedInChat (the words you used) and at.':`Name the attention_mark in bindings, then send this again. ${chatClosed(root)}`.trim()}:{})};
  }
  // A damaged record may hold an open red card for this item: yellow could lower its mark.
  if(skippedRecords&&shown==='yellow')return {ok:false,...seen,status:'blocked',gap:'damaged-records',reported_as_asked:false,detail:`No yellow mark is set: these assignment records are damaged and may hold an open red card for the item: ${skippedRecords.join(', ')}. Repair them first; a red mark is still possible.`,request_id:card.request_id,item:target,changed:false,writes:[]};

@@ -24,10 +24,11 @@ async function garden(t,ids=['a'],parent,more={}){
  const ask=(requestId,id,m,questionCard,extra={})=>intakeEvent({project,requestId,event:{id,event:'blocked',requestId,evidence:'message 2',at:at(m),questionCard,...extra},env:{}});
  const plain=(requestId,question,m)=>api.relayAnswer({project,requestId,question,answer:'Yes.',answeredBy:'Gardener',at:at(m)});
  const full=(requestId,question,m)=>api.relayAnswer({project,requestId,question,at:at(m),cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'none',authority_source:'none',reversible:false,how_to_undo:'none',answered_at:at(m),revision:1}});
+ const person=(requestId,question,m,more={})=>api.relayAnswer({project,requestId,question,at:at(m),cardAnswer:{...words(m),...more}});
  const escalate=(requestId,question,m)=>api.escalateToHuman({project,requestId,question,at:at(m),item:'item-1',bindings:{attention_mark:{red:'person'}},receipt:{publisher_receipt:'receipt-1',readback:{item:'item-1',mark:'person'}}});
  const open=requestId=>Boolean(api.trackedState({project,requestId}).openQuestion);
  const saved=()=>fs.readdirSync(project,{recursive:true}).filter(f=>f.endsWith('.json')).sort().map(f=>fs.readFileSync(path.join(project,f),'utf8')).join('\n');
- return {api,project,card,ask,plain,full,escalate,open,saved,resolveQuestion};
+ return {api,project,card,ask,plain,full,person,escalate,open,saved,resolveQuestion};
 }
 const asked=r=>assert.equal(r.ok,true,JSON.stringify(r).slice(0,400));
 const refused=(g,call)=>{
@@ -36,11 +37,18 @@ const refused=(g,call)=>{
  assert.equal(g.saved(),before,'nothing is written');
 };
 
-for(const form of ['plain','full'])test(`the ${form} form is refused until the question went to the person`,{skip:needBase},async t=>{
+for(const form of ['plain','full'])test(`the ${form} form is refused until the person was asked, and then takes only their own answer`,{skip:needBase},async t=>{
  const g=await garden(t);asked(g.ask('a','q',1,g.card('a','q',true)));
- refused(g,()=>g[form]('a','q',2));assert.equal(g.open('a'),true);
+ refused(g,()=>g[form]('a','q',2));refused(g,()=>g.person('a','q',2));assert.equal(g.open('a'),true);
  assert.equal(g.escalate('a','q',3).status,'escalated-to-human');
- assert.equal(g[form]('a','q',4).status,'answer-relayed');assert.equal(g.open('a'),false);
+ // The slip between the question and the reply: the Gardener in its own name, or an answer from before.
+ refused(g,()=>g[form]('a','q',4));refused(g,()=>g.person('a','q',2));
+ for(const lacks of [{decided_by:'Gardener'},{level:'green'},{reading:undefined},{answered_at:'2026-01-01'}])refused(g,()=>g.person('a','q',5,lacks));
+ assert.deepEqual(g.person('a','q',5,{text:undefined}).missing,['answer']);
+ assert.equal(g.person('a','q',5).status,'answer-relayed');assert.equal(g.open('a'),false);
+ // Nor does a second revision come from anybody else.
+ refused(g,()=>g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:at(6),cardAnswer:words(6,{decided_by:'Gardener',text:'Yes.',revision:2,supersedes:'1'})}));
+ assert.equal(g.person('a','q',7,{revision:2,supersedes:'1',text:'Yes, today.'}).status,'answer-replaced');assert.equal(cardOf(g,'a').answer.text,'Yes, today.');
 });
 
 test('an ordinary question takes both forms as before',{skip:needBase},async t=>{
@@ -59,7 +67,7 @@ test('it does not take the answer of an ordinary question with the same key',{sk
  asked(g.ask('b','q',2,g.card('b','q',true)));
  assert.equal(g.full('a','q',3).ok,true);assert.equal(g.open('b'),true,'the question for the person stays open');
  refused(g,()=>g.plain('b','q',4));
- assert.equal(g.escalate('b','q',5).status,'escalated-to-human');assert.equal(g.full('b','q',6).status,'answer-relayed');
+ assert.equal(g.escalate('b','q',5).status,'escalated-to-human');assert.equal(g.person('b','q',6).status,'answer-relayed');
 });
 
 test('it is not linked by judgement to an ordinary question',{skip:needBase},async t=>{
@@ -73,7 +81,7 @@ test('two questions for the person are linked as before, and one asking settles 
  assert.equal(g.ask('b','q',2,g.card('b','q',true)).status,'linked');
  refused(g,()=>g.plain('b','q',3));refused(g,()=>g.full('a','q',3));
  assert.equal(g.escalate('a','q',4).status,'escalated-to-human');
- assert.equal(g.full('a','q',5).status,'answer-relayed');assert.equal(g.open('b'),false);
+ assert.equal(g.person('a','q',5).status,'answer-relayed');assert.equal(g.open('b'),false);
 });
 
 test('an earlier ordinary answer is not reused for it',{skip:needBase},async t=>{
@@ -85,6 +93,17 @@ test('an answer that came along with an earlier one, or was given before the che
  const g=await garden(t,['a','b']);
  asked(g.ask('a','q',1,g.card('a','q',true,{answer:{text:'Yes.',decided_by:'Writer',level:'green',basis:'none',authority_source:'none',reversible:false,how_to_undo:'none',answered_at:at(0),revision:1}})));
  const r=g.ask('b','q',2,g.card('b','q',true));asked(r);assert.notEqual(r.status,'answer-reused');assert.equal(g.open('b'),true);
+});
+
+test('an answer that a Gardener gave in its own name under an older version is not reused',{skip:needBase},async t=>{
+ for(const own of [true,false]){
+  const g=await garden(t,['a','b']);asked(g.ask('a','q',1,g.card('a','q',true)));g.escalate('a','q',2);
+  const old=g.api.readAssignment(g.project,'a');old.history.find(h=>h.id==='q').questionCard.answer=words(3,own?{decided_by:'Gardener'}:{});
+  old.history.push({id:'q:answer:1',kind:'answer',requestId:'a',question:'q',answer:words(3).text,answeredBy:own?'Gardener':'the person',revision:1,at:at(3)});
+  old.historyBinding=(await import('../lib/delegation-unit.mjs')).historyBinding(old);
+  fs.writeFileSync(path.join(g.project,g.api.recordPath('a')),JSON.stringify(old,null,2)+'\n');
+  const r=g.ask('b','q',4,g.card('b','q',true));asked(r);assert.equal(r.status==='answer-reused',!own,r.status);
+ }
 });
 
 test('no stub takes its place when the time is over',{skip:needBase},async t=>{
@@ -142,7 +161,8 @@ test('the receipt of an ordinary card that is linked to it does not count',{skip
 test('the words of the answer are kept when the receipt stands on the linked card',{skip:needBase},async t=>{
  const g=await garden(t,['a','b']);asked(g.ask('a','q',1,g.card('a','q',true)));assert.equal(g.ask('b','q',2,g.card('b','q',true)).status,'linked');
  assert.equal(mark(g,'b',3,'red').status,'escalated-to-human');
- const {text,...without}=words(5),r=g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:at(5),answer:text,answeredBy:'the person',cardAnswer:without});
+ const {text,...without}=words(5),send=cardAnswer=>g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:at(5),answer:text,answeredBy:'the person',cardAnswer});
+ refused(g,()=>send(without));const r=send({...without,text});
  assert.equal(r.status,'answer-relayed',JSON.stringify(r).slice(0,300));assert.equal(r.relay.answer,text);assert.equal(r.linked[0].relay.answer,text);
  for(const id of ['a','b'])assert.equal(cardOf(g,id).answer.text,text);
 });
@@ -154,7 +174,7 @@ test('an answer that the person only got a notice of is not taken again',{skip:n
  assert.equal(g.api.closeQuestionCard({project:g.project,requestId:'a',question:'q',state:'declined',reason:'no reply',at:at(4)}).status,'card-closed');
  assert.equal(g.ask('b','q',5,g.card('b','q',true)).status,'applied');assert.equal(g.open('b'),true);refused(g,()=>g.full('b','q',6));
  // The answer that the person gave is taken again.
- assert.equal(mark(g,'b',6,'red').status,'escalated-to-human');assert.equal(g.full('b','q',7).ok,true);
+ assert.equal(mark(g,'b',6,'red').status,'escalated-to-human');assert.equal(g.person('b','q',7).ok,true);
  assert.equal(g.ask('c','q',8,g.card('c','q',true)).status,'answer-reused');
 });
 
@@ -163,7 +183,7 @@ test('a notice does not open a question for the person, and the person can still
  assert.equal(mark(g,'a',2,'yellow').status,'escalated-to-human');refused(g,()=>g.full('a','q',3));refused(g,()=>g.plain('a','q',3));
  assert.equal(mark(g,'a',4,'yellow').status,'already-escalated');
  assert.equal(mark(g,'a',4,'red').status,'escalated-to-human');assert.equal(mark(g,'a',5,'red').status,'already-escalated');
- assert.equal(g.full('a','q',6).status,'answer-relayed');
+ refused(g,()=>g.full('a','q',6));assert.equal(g.person('a','q',6).status,'answer-relayed');
 });
 
 test('a card held twice in this project needs the person at both places as soon as one says so',{skip:needBase},async t=>{
@@ -171,7 +191,42 @@ test('a card held twice in this project needs the person at both places as soon 
  const up=g.ask('low','q',1,own);asked(up);
  asked(g.ask('top','q',2,{...cardOf(g,'low'),red_reason:'external'}));
  refused(g,()=>g.plain('low','q',3));refused(g,()=>g.full('low','q',3));
- assert.equal(mark(g,'top',4,'red').status,'escalated-to-human');assert.equal(g.plain('low','q',5).status,'answer-relayed');
+ assert.equal(mark(g,'top',4,'red').status,'escalated-to-human');assert.equal(g.person('low','q',5).status,'answer-relayed');
+});
+
+test('a receipt does not open a question that comes again under the same number with other words',{skip:needBase},async t=>{
+ for(const question of ['May the page be published today?','May the whole shop go online?']){
+  const g=await garden(t,['low','top'],undefined,{low:{correlationId:'job',caller:'Writer'},top:{correlationId:'job'}});
+  asked(g.ask('low','q',1,g.card('low','q',true,{correlation_id:'job'})));assert.equal(mark(g,'low',2,'red').status,'escalated-to-human');
+  asked(g.ask('top','q',3,{...cardOf(g,'low'),question}));
+  if(question===cardOf(g,'low').question)assert.equal(g.person('top','q',4).status,'answer-relayed');
+  else{assert.equal(cardOf(g,'top').human_escalation,undefined);refused(g,()=>g.person('top','q',4));assert.equal(mark(g,'top',5,'red').status,'escalated-to-human');assert.equal(g.person('top','q',6).status,'answer-relayed');}
+ }
+});
+
+test('the project states which way holds for its questions to the person, and no call changes it',{skip:needBase},async t=>{
+ const ways={chat:'chat',mark:'mark',nothing:undefined,wrong:'both',empty:'',broken:null};
+ for(const [name,value] of Object.entries(ways))for(const publisher of [true,false]){
+  const g=await garden(t),write=content=>fs.writeFileSync(path.join(g.project,'package.json'),content);
+  write(name==='broken'?'{':JSON.stringify({name:'x',cadence:value===undefined?{plant:'p'}:{personQuestions:value}}));
+  if(publisher){const folder=path.join(g.project,'.cadence','publisher','bindings');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'site.yaml'),'method: website\n');}
+  const what=`${name}, ${publisher?'a':'no'} Publisher`,chat=(m,more={})=>g.api.escalateToHuman({project:g.project,requestId:'a',question:'q',item:'item-1',askedInChat:'May it go online?',at:at(m),...more});
+  asked(g.ask('a','q',1,g.card('a','q',true)));
+  const open=name==='chat'||name==='nothing'&&!publisher,faulty=['wrong','empty','broken'].includes(name);
+  // A mark in the call closes the chat only where the project says nothing.
+  assert.equal(chat(2,{bindings:{attention_mark:{red:'person'}}}).status,name==='chat'?'asked-in-chat':faulty?'refused':'publisher-request',what);
+  const r=chat(3);assert.equal(r.status,open?'asked-in-chat':faulty?'refused':'blocked',what);
+  if(!open&&name!=='mark')assert.match(JSON.stringify(r),/cadence\.personQuestions in package\.json/,what);
+  for(const form of ['plain','full'])refused(g,()=>g[form]('a','q',4));
+  if(open){assert.equal(g.person('a','q',4).status,'answer-relayed',what);continue;}
+  refused(g,()=>g.person('a','q',4));
+  if(faulty){assert.equal(g.escalate('a','q',5).status,'refused',what);assert.equal(cardOf(g,'a').human_escalation,undefined);continue;}
+  assert.equal(g.escalate('a','q',5).status,'escalated-to-human',what);assert.equal(g.person('a','q',6).status,'answer-relayed',what);
+ }
+ // The statement counts at the time of the answer: a record of the chat from before does not help.
+ const g=await garden(t),state=way=>fs.writeFileSync(path.join(g.project,'package.json'),JSON.stringify({cadence:{personQuestions:way}}));
+ state('chat');asked(g.ask('a','q',1,g.card('a','q',true)));asked(g.api.escalateToHuman({project:g.project,requestId:'a',question:'q',askedInChat:'May it?',at:at(2)}));
+ state('mark');refused(g,()=>g.person('a','q',3));state('chat');assert.equal(g.person('a','q',3).status,'answer-relayed');
 });
 
 test('the proof goes down with the answer to every asker',{skip:needBase},async t=>{
@@ -192,8 +247,8 @@ test('a question for the person that brings its own answer stays open',{skip:nee
 // The rule stands where a record is saved, so it holds for every command, also for one that comes later.
 // This check reads the saved files itself and uses nothing of the program.
 const settledAlone=(before,after)=>{
- const proven=(card,answer)=>Boolean(card.human_escalation?.publisher_receipt&&card.human_escalation.level!=='yellow')||
-  Boolean(card.asked_in_chat&&answer?.decided_by==='the person'&&answer.reading&&Date.parse(answer.answered_at)>=Date.parse(card.asked_in_chat.at));
+ const asking=card=>card.human_escalation?.publisher_receipt&&card.human_escalation.level!=='yellow'?card.human_escalation.raised_at:card.asked_in_chat?.at;
+ const proven=(card,a)=>Boolean(asking(card)&&a?.decided_by==='the person'&&a.level==='red'&&a.text&&a.reading&&!(Date.parse(a.answered_at)<Date.parse(asking(card))));
  const found=[],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  for(const [file,now] of Object.entries(after)){
   const was=before[file];
@@ -235,7 +290,7 @@ test('in any order of commands no question for the person is answered without pr
    started:(id,q,m)=>g.api.recordEvent({project,requestId:id,event:{id:'s'+m,event:'started',requestId:id,evidence:'message',at:at(m)}}),
    accept:id=>verifyResult({project,requestId:id,delivery:{requestId:id,revision:'r1',owner:'Writer',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
     questionCard:{question:'May it be merged?',red_reason:'merge',options:[{option:'Yes',consequence:'Merged'},{option:'No',consequence:'Held'}],recommendation:{answer:'Yes',reason:'All checks pass',reversible:false}},now:new Date(at(1))}),
-   acceptAnswer:(id,q,m)=>{const {supersedes,...a}=said(m,1);return answerAcceptanceQuestion({project,requestId:id,revision:'r1',at:at(m),answer:a,humanEscalation:pick([undefined,{publisher_receipt:'receipt',level:'yellow'},{publisher_receipt:'receipt',level:'red'}])});}
+   acceptAnswer:(id,q,m)=>{const {supersedes,...a}=said(m,1);return answerAcceptanceQuestion({project,requestId:id,revision:'r1',at:at(m),answer:a,humanEscalation:pick([undefined,{publisher_receipt:'receipt',level:'yellow'},{publisher_receipt:'receipt',level:'red',raised_at:at(0)},{publisher_receipt:'receipt',level:'red',raised_at:at(0)}])});}
   };
   for(let m=1;m<=40;m++){
    const name=pick([...Object.keys(commands).filter(c=>c!=='started'||!next(4)),...['ask','ask','full','full','full','mark','chat','chat']]),id=pick(ids),q=pick(['q','r']),before=recordsOf(g);let r;
@@ -254,6 +309,25 @@ test('in any order of commands no question for the person is answered without pr
  for(const [way,count] of Object.entries(answers))assert.ok(count>0,way);
 });
 
+test('below another Gardener two different questions that an older version linked are refused with the way out, and it works',{skip:needBase},async t=>{
+ const g=await garden(t,['a','b'],{requestId:'all',link:'chat/top'}),proof={human_escalation:{item:'x',level:'red',mark:'person',publisher_receipt:'receipt-1',raised_at:at(3)}};
+ const send=(id,m)=>g.api.relayAnswer({project:g.project,requestId:id,question:'q',at:at(m),questionCard:{...cardOf(g,id),...proof,answer:words(4)}});
+ asked(g.ask('a','q',1,g.card('a','q',true)));asked(g.ask('b','q',2,g.card('b','q',true,{dedup_key:'other-key',question:'May the shop open today?'})));
+ const old=g.api.readAssignment(g.project,'b'),held=old.history.find(h=>h.id==='q');
+ held.linkedTo={requestId:'a',eventId:'q',request_id:cardOf(g,'a').request_id,linked_by_judgement:true,reason:'the same'};
+ old.historyBinding=(await import('../lib/delegation-unit.mjs')).historyBinding(old);
+ fs.writeFileSync(path.join(g.project,g.api.recordPath('b')),JSON.stringify(old,null,2)+'\n');
+ assert.equal(cardOf(g,'b').question,'May the shop open today?');
+ refused(g,()=>send('a',5));assert.match(send('a',5).detail,/assignment-close/);
+ asked(g.api.closeQuestionCard({project:g.project,requestId:'a',question:'q',state:'closed-unanswered',reason:'two questions in one',at:at(6)}));
+ for(const [id,question] of [['a','May the page be published today?'],['b','May the shop open today?']]){
+  asked(g.ask(id,'q2',7,g.card(id,'q2',true,{dedup_key:'new-'+id,question})));
+  const c=g.api.readAssignment(g.project,id).history.find(h=>h.id==='q2').questionCard;
+  const r=g.api.relayAnswer({project:g.project,requestId:id,question:'q2',at:at(9),questionCard:{...c,...proof,answer:words(8)}});
+  assert.equal(r.status,'answer-relayed',JSON.stringify(r));
+ }
+});
+
 test('the place where records are saved refuses it itself, and writes none of several records',{skip:needBase},async t=>{
  const g=await garden(t,['a','b']);asked(g.ask('a','q',1,g.card('a','q',true)));asked(g.ask('b','q',2,g.card('b','q',false,{dedup_key:'other'})));
  const load=id=>g.api.readAssignment(g.project,id),before=g.saved(),stop=change=>{
@@ -266,6 +340,11 @@ test('the place where records are saved refuses it itself, and writes none of se
  stop(a=>{card(a).answer=words(3);card(a).human_escalation={publisher_receipt:'receipt',level:'yellow'};});
  stop(a=>{a.history.push({id:'q:answer:1',kind:'answer',requestId:'a',question:'q',answer:'Yes.',answeredBy:'Gardener',at:at(3)});});
  stop(a=>{a.history.push({id:'q:stub',kind:'answer',stub:true,requestId:'a',question:'q',answer:'Yes.',answeredBy:'Writer',at:at(3)});});
+ // With the receipt only the words of the person can be saved, and an answer from before the question cannot.
+ const put=(a,more)=>{card(a).human_escalation={publisher_receipt:'receipt',level:'red',raised_at:at(2)};card(a).answer=words(3,more);};
+ for(const more of [{decided_by:'Gardener'},{level:'green'},{text:undefined},{reading:''},{answered_at:at(1)}])stop(a=>put(a,more));
+ stop(a=>{put(a);a.history.push({id:'q:answer:1',kind:'answer',requestId:'a',question:'q',answer:'Yes.',answeredBy:'Gardener',revision:1,at:at(3)});});
+ const a=load('a');put(a);g.api.saveAssignment(g.project,a);assert.equal(cardOf(g,'a').answer.text,words(3).text);
 });
 
 test('an answer from before the rule stays readable, and its record can still be saved',{skip:needBase},async t=>{

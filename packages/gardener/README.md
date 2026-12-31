@@ -149,6 +149,10 @@ texts change in between, the next command says so and names the command to start
 `CADENCE_OUTPUT_LIMIT` lowers the limit for a host that shows less (6,000 at the least); a lower
 `BASH_MAX_OUTPUT_LENGTH` is followed. A program that reads an answer adds `--full` and gets it whole.
 
+`cadence.personQuestions` in your `package.json` states where questions that only you may decide
+are asked: `"chat"` or `"mark"` (the Publisher's mark and receipt). Without it the chat counts only
+in a project without a Publisher. Either way only your own words answer such a question.
+
 `way` joins the usual steps of a request. Without a form it prints what is open (questions to you,
 questions of helpers, tasks), the rules for a request and two forms, and changes nothing;
 `way --open` leaves out the rules. A question that the check of a result asked is in the list too; it names

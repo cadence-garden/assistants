@@ -88,26 +88,35 @@ function openWork(root,now){
 
 // The rules within their share. A text without room is named with its path: the longest of the
 // project first, then those of the packages from the last to the first.
-function fitRules(conduct,room){
+// The project's own texts for this moment (`texts`: {path, characters}) that `shown` does not hold as a
+// whole: each by its path, and where even the paths have no room, how many are left out.
+function projectRules(texts=[],shown=[],room=Infinity){
+ const whole=new Set(shown.filter(r=>!r.piece).map(r=>r.path)),rest=texts.filter(t=>!whole.has(t.path)),files=[];let used=0;
+ for(const t of rest){const line=`${t.path} (${t.characters} characters)`;used+=size(line)+1;if(used>room)break;files.push(line);}
+ return !rest.length?{}:{project_rules:{note:'Rules of this project for this step. Where they differ from the rules here, they apply, except that they never grant what the protections forbid. Read them before you change anything.',files,
+  ...(files.length<rest.length?{left_out:rest.length-files.length}:{})}};
+}
+function fitRules(conduct,room,texts){
  const {by_need=[],read_files=[],missing_rules,...rules}=conduct,all=rules.resources??[],out=new Set();
  const name=r=>`${r.path}${r.sections?`, sections: ${r.sections.join(', ')}`:''}${r.piece?`, piece ${r.piece}`:''} (${String(r.content??'').length} characters)`;
  const build=()=>{
   const away=all.filter(r=>out.has(r));
-  return {rules:{...rules,...(rules.resources?{resources:all.filter(r=>!out.has(r))}:{})},
-   later:{by_need,read_files:[...read_files,...away.map(name)],...(missing_rules!==undefined?{missing_rules}:{}),...(away.length?{note:'The texts in read_files had no room here. Read them before you change anything.'}:{})}};
+  const named=projectRules(texts,all.filter(r=>!out.has(r)),room/4),own=new Set((texts??[]).map(t=>t.path)),twice=f=>named.project_rules&&[...own].some(p=>f.startsWith(p+' ('));
+  return {rules:{...rules,...(rules.resources?{resources:all.filter(r=>!out.has(r))}:{})},...named,
+   later:{by_need,read_files:[...read_files.filter(f=>!twice(f)),...away.filter(r=>!own.has(r.path)).map(name)],...(missing_rules!==undefined?{missing_rules}:{}),...(away.length?{note:'The texts in read_files had no room here. Read them before you change anything.'}:{})}};
  };
- const over=()=>{const b=build();return size(b.rules)+size(b.later)>room;};
+ const over=()=>{const b=build();return size(b.rules)+size(b.later)+size(b.project_rules??'')>room;};
  const project=all.filter(r=>r.layer==='project').sort((a,b)=>size(b)-size(a)),others=all.filter(r=>r.layer!=='project').reverse();
  for(const r of [...project,...others]){if(!over())break;out.add(r);}
  for(const r of all)if(out.has(r)){out.delete(r);if(over())out.add(r);}
  return build();
 }
 
-function overview({root,now,conduct,open,limit}){
+function overview({root,now,conduct,open,limit,projectTexts}){
  const work=openWork(root,now),only=work.questions.length===1&&!work.questions[0].answer_with?work.questions[0]:null;
  const forms={'hand-on':START['hand-on'](),answer:START.answer(only&&(only.answer_there??only))};
  const shown={own:[],questions:[],tasks:[],damaged:[],left_out:{own:work.own.length,questions:work.questions.length,tasks:work.tasks.length},...(work.unreadable.length?{unreadable:work.unreadable}:{})};
- const answer={ok:true,open:shown,forms,...(open?{}:fitRules(conduct??{},Math.floor(limit*0.75)))};
+ const answer={ok:true,open:shown,forms,...(open?{}:fitRules(conduct??{},Math.floor(limit*0.75),projectTexts))};
  let left=limit-size(answer)-40; // for the count of damaged names
  for(const list of ['own','questions','damaged','tasks'])for(const item of work[list]){
   const needs=size(item)+1;
@@ -150,7 +159,7 @@ function ticketForm(form,bad,now,mark){
  return {...known,...who,...more,...Object.fromEntries(CONTENT.map(k=>[k,keep(k)?form[k]:HINTS[k]])),chainOfCommand:CHAIN_OF_COMMAND,rules_read:mark??(keep('rules_read')?form.rules_read:HINTS.rules_read)};
 }
 
-function firstCall({root,now,helpers,form,start}){
+function firstCall({root,now,helpers,form,start,projectTexts}){
  const faults=whoFaults(root,form),begun=faults.length?{}:start?.(ticketOf(root,form))??{};
  if(begun.fault)faults.push(begun.fault);
  if(faults.length){
@@ -159,7 +168,7 @@ function firstCall({root,now,helpers,form,start}){
  }
  const owner=form.recipient??(({id,name})=>id||name)(chooseRecipient(root,ticketOf(root,form)).recipient);
  return {ok:true,saved:[],next:`Read the rules. Then fill in every field in angle brackets and send this form back with \`way\`. The task goes to ${owner}.`,
-  ...(begun.remark?{remark:begun.remark}:{}),rules:helpers,form:ticketForm(form,new Set(),now,markOf(helpers))};
+  ...(begun.remark?{remark:begun.remark}:{}),rules:helpers,...projectRules(projectTexts,helpers.resources),form:ticketForm(form,new Set(),now,markOf(helpers))};
 }
 
 function ticketFaults(root,form){
@@ -280,16 +289,17 @@ function answerPerson({root,now,form}){
 
 // `conduct` and `helpers`: the finished answers of these commands. `start`: tells for a ticket which
 // lines load the role of its recipient; without it the text has none. `limit`: the length of the overview.
-export function way({project,now,conduct,helpers,form,open=false,start,testMode,limit=ANSWER_LIMIT}={}){
+// `projectTexts`: the project's own texts for the step, {path, characters}.
+export function way({project,now,conduct,helpers,projectTexts,form,open=false,start,testMode,limit=ANSWER_LIMIT}={}){
  try{
   const root=projectRoot(project);
   if(!text(now)||Number.isNaN(Date.parse(now)))return refuse([fault('now',now,'a time as text')],form??null);
-  if(form===undefined)return overview({root,now,conduct,open:open===true,limit});
+  if(form===undefined)return overview({root,now,conduct,open:open===true,limit,projectTexts});
   const given=form&&typeof form==='object'&&!Array.isArray(form)?form:{};
   if(given.kind==='answer')return answerPerson({root,now,form:given});
   if(given.kind!=='hand-on')return refuse([fault('kind',given.kind,'"hand-on" or "answer"')],{...given,kind:'<hand-on or answer>'});
   if(!Array.isArray(helpers?.resources)||helpers.ok===false)return refuse([fault('rules_read',helpers?.error,'the rules for helpers, which could not be read: npm run gardener -- conduct --text helpers')],given);
   const first=![...CONTENT,...FILLED].some(k=>Object.hasOwn(given,k));
-  return (first?firstCall:handOn)({root,now,helpers,form:given,start,testMode});
+  return (first?firstCall:handOn)({root,now,helpers,form:given,start,testMode,projectTexts});
  }catch(error){return refuse([fault('project',error.message,'a project whose files can be read')],form??null);}
 }

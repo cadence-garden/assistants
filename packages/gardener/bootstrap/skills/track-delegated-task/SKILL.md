@@ -137,11 +137,15 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   returns the Publisher request (`bindings.attention_mark`; `question_cards` names
   this card and the other open cards on the item); record it again with
   the Publisher `receipt` after readback. A `red_reason` card is answered only
-  after that, in either form, and never by a stub or an ordinary question's answer. A yellow notice does not count as asking. `question-cards --escalated-item <item>` lists open escalated cards;
+  after that and only by the person: a `cardAnswer` as below, also for a later revision,
+  never the short form, a stub or an ordinary question's answer. A yellow notice does not count as asking. `question-cards --escalated-item <item>` lists open escalated cards;
   `question-card --request-id <id>` reads one card: holder, open or closed, item.
-- No Publisher (`.cadence/publisher/bindings/` is missing or empty): ask the person
-  a `red_reason` card in the chat, then record it with `assignment-escalate` and
-  `askedInChat` (the words you used) and `at`. Answer with `cardAnswer` only:
+- In the chat instead, for a `red_reason` card: ask the person, then record it with
+  `assignment-escalate`, `askedInChat` (the words you used) and `at`. This holds where
+  `package.json` states `cadence.personQuestions`: `"chat"`, or states nothing and there is no
+  Publisher (`.cadence/publisher/bindings/` is missing or empty). `"mark"`: only the receipt
+  counts. The person decides on this setting; never set or change it on your own.
+- The person's answer to a `red_reason` card is a `cardAnswer`:
   `text` the person's words unchanged, `reading` how you understand them,
   `decided_by` "the person", `level` red, `answered_at` after the question. `way` with the
   form `answer` fills this in.
