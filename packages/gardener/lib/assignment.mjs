@@ -386,6 +386,20 @@ export function assignmentState(record){
   next:!closed&&disposition?.progress?.state==='hold'&&!newer&&state!=='blocked'?disposition.next:next,polling:false};
 }
 
+const ASK_ANEW='The first question stays. If this one takes its place and the first has no answer yet, close that with assignment-close. Then send this one under a new event ID; a question card needs a new request_id and dedup_key too.';
+// How an event that repeats a known ID with other content can still be saved without harm to the task.
+function eventWay(event,state,record){
+ const open=state.openQuestion&&!cardClosed(record.history.find(h=>h.id===state.openQuestion.eventId)?.questionCard);
+ if(state.closed)return state.disposition?.decision==='accepted'?'The first one stays, and the task is closed. Only if its result has to change, open it again with request-revision.':'The first one stays, and the task was cancelled.';
+ if(event==='queued')return 'The first one stays. The queue confirmation is the queued event already.';
+ if(event==='cancelled')return 'The first one stays. Only if the task is really cancelled, send this under a new event ID: that ends the task.';
+ if(event==='blocked')return ASK_ANEW;
+ if(event==='result-ready')return 'The first one stays. Send a new result under a new event ID, with its own revision.';
+ if(open)return `The first one stays. Question ${state.openQuestion.eventId} is still open: answer it or close it with assignment-close first. Only then send news of the work under a new event ID, because started would hide the question.`;
+ if(state.state==='result-ready')return 'The first one stays. The task has a result already, and a new started event would set it back to work. Send it under a new event ID only if the work really began again.';
+ return 'The first one stays. Send new content under a new event ID.';
+}
+
 // Apply one observed event. It applies only with evidence and the matching request
 // ID; a duplicate event ID is ignored; a foreign request ID is a reported mismatch.
 // A `blocked` event may carry a question card (`questionCard`); a v1 sender's
@@ -409,7 +423,9 @@ export function recordEvent({project,requestId,event}){
       (e.owner!==undefined&&e.owner!==prior.owner)))
    return {ok:false,status:'event-conflict',eventId:e.id,changed:false,writes:[]};
   const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
-  const other=otherContent(`Event ${e.id}`,[...differing(prior,e,['event','evidence','owner','sender','hop']),...asked],'Send new content under a new event ID.',{eventId:e.id,state:assignmentState(record)});
+  // Only a question keeps who sent it and over which hop. Another event drops both, so they say nothing here.
+  const state=assignmentState(record),fields=['event','evidence','owner',...['sender','hop'].filter(k=>prior[k]!==undefined)];
+  const other=otherContent(`Event ${e.id}`,[...differing(prior,e,fields),...asked],eventWay(e.event,state,record),{eventId:e.id,state});
   if(other)return other;
   return {ok:true,status:'duplicate-ignored',eventId:e.id,changed:false,state:assignmentState(record),writes:[]};
  }
@@ -814,7 +830,7 @@ function receiveCard(root,record,e){
  const hopId=`${card.request_id}/h${card.chain.length+1}`;
  // Replay: the same request_id and hop_id returns the recorded state; never forwards twice.
  for(const other of ledger(root))for(const h of other.history||[])if(h.hopId===hopId&&h.questionCard?.request_id===card.request_id)
-  return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),'Send another question under a new event ID, with a new request_id on its card.',{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
+  return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),ASK_ANEW,{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
  const base={questionCard:card,holder,sender,hop:kind,...(wrapped?{wrappedFromV1:true}:{})};
  // No repeated owner: the hop is not added; the card goes to bindings.unresolved_owner.
  if(card.chain.some(h=>h?.owner===holder))return {card,mode:'unresolved',status:'unresolved-owner',entry:{...base,unresolvedOwner:true},
@@ -901,7 +917,7 @@ export function escalateToHuman({project,requestId,question,bindings,level:wante
  if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card))){
   const he=card.human_escalation,back=receipt?.readback;
   const differs=[...differing(he,{level:wanted,item},['level','item']),...(receipt&&(receipt.publisher_receipt!==he.publisher_receipt||differing(he,{item:back?.item,mark:back?.mark},['item','mark']).length)?['receipt']:[]),...(text(words)&&words!==card.asked_in_chat?.words?['askedInChat']:[])];
-  return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close and send it again.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
+  return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close. Then send it with a new event ID and a new request_id on its card, and record the asking of that one.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
  }
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
  if(level==='red'&&card.red_reason&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};
@@ -1017,7 +1033,8 @@ export function closeQuestionCard({project,requestId,question,state,reason,at}){
  const entry=record.history.find(h=>h.id===question&&h.event==='blocked'&&h.questionCard);
  if(!entry)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
  const card=entry.questionCard;
- if(cardClosed(card))return otherContent(`The close of ${card.request_id}`,differing(card.closure,{state,reason},['state','reason']),card.closure?'The first close stays.':'The question was closed by its answer.',{request_id:card.request_id})??{ok:true,status:'already-closed',request_id:card.request_id,changed:false,writes:[]};
+ if(cardClosed(card)&&!card.closure)return {ok:false,status:'refused',reason:'question-answered',request_id:card.request_id,changed:false,writes:[],detail:`Question ${card.request_id} has its answer, and that closed it. There is nothing left to close, and nothing was saved.`};
+ if(cardClosed(card))return otherContent(`The close of ${card.request_id}`,differing(card.closure,{state,reason},['state','reason']),'The first close stays.',{request_id:card.request_id})??{ok:true,status:'already-closed',request_id:card.request_id,changed:false,writes:[]};
  if(state==='declined'&&card.answer?.level!=='yellow')return {ok:false,status:'refused',reason:'declined-needs-yellow-answer',detail:'Only a yellow card whose yellow answer went down can be declined; close an unanswered card as returned-unexecuted or closed-unanswered.',writes:[]};
  card.closure={state,reason,at};
  const file=saveAssignment(root,record);
@@ -1145,7 +1162,7 @@ export function recordBreach({project,requestId,breach}){
  if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  if(!record.confirmation)return {ok:false,status:'not-queued',writes:[]};
  const known=record.history.find(h=>h.kind==='breach'&&h.id===b.id),taken=record.history.find(h=>h.id===`${b.id}:take-over`);
- if(known)return otherContent(`Breach ${b.id}`,[...differing(known,b,['text','evidence','delegate']),...(taken&&text(b.neutralQuestion)&&b.neutralQuestion.trim()!==taken.question?['neutralQuestion']:[])],'Send new content under a new ID.',{breachId:b.id})??{ok:true,status:'duplicate-ignored',breachId:b.id,breaches:breachesOf(record,known.delegate).length,writes:[]};
+ if(known)return otherContent(`Breach ${b.id}`,[...differing(known,b,['text','evidence','delegate']),...(taken&&text(b.neutralQuestion)&&b.neutralQuestion.trim()!==taken.question?['neutralQuestion']:[])],'The first report stays. Never send it again under a new ID to correct or complete it: a new ID is another breach, and the second breach by the same delegate cancels the task.',{breachId:b.id})??{ok:true,status:'duplicate-ignored',breachId:b.id,breaches:breachesOf(record,known.delegate).length,writes:[]};
  const before=assignmentState(record);
  if(before.closed)return {ok:false,status:'assignment-closed',state:before,writes:[]};
  const delegate=text(b.delegate)?b.delegate:before.owner;

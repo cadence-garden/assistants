@@ -100,7 +100,8 @@ evidence links, decision and next owner.
 
 The same revision redelivered returns `reused` with the saved disposition and
 posts nothing new. Other checks, CI, reviews or evidence for it are refused, and `differs`
-names them: they need a new revision of the result. A different revision submitted as a replacement is checked
+names them: they need a new revision of the result, and `detail` names the steps to it. That
+holds for a check made while CI was pending too, so check when CI has ended. A different revision submitted as a replacement is checked
 again against the original criteria and gets a new disposition. While a question card
 of this acceptance is open, it returns `decision-pending` with the card's `request_id`
 and held `revision`: record the answer for that held revision with `accept-answer`, then

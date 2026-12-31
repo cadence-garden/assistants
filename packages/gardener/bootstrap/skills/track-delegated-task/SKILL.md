@@ -41,7 +41,8 @@ only after it occurred, with `npm run gardener -- assignment-event --spec <event
   and every later result needs a new event ID and revision. A relayed event carries no
   `revision` (see Relay).
 - A repeated event ID with the same content is `duplicate-ignored`. With other content it is
-  refused, saves nothing and names what `differs`: send that under a new event ID. The same rule
+  refused, saves nothing and names what `differs`; `detail` says whether and how the new content can be saved.
+  A new event ID is not always right: a new `started` hides an open question. The same rule
   holds for a confirmation, a card's `request_id`, a breach, a receipt and a close. A `result-ready` event that repeats an ID or
   revision with other content, or brings back an older revision, is `event-conflict`:
   keep the recorded result. If the receiver has a new one, record it under a new event ID
@@ -172,6 +173,8 @@ offer to start work, or waiting on the user) breaks the chain. Record each breac
 (`{requestId, breach: {id, at, evidence, text, neutralQuestion?, delegate?}}`): it goes
 into the assignment's state record with its evidence and is counted per delegate.
 
+- **The same breach again, told more fully:** the first report stays. A new ID is only for another
+  breach, because a second one cancels the task.
 - **First breach.** Take the question over at once: it is recorded as a `blocked`
   decision on this Gardener's own request ID, in the neutral form you state
   (`neutralQuestion`, required). Answer it within your authority

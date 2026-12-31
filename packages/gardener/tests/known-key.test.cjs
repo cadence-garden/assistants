@@ -123,3 +123,75 @@ test('answers: a new note or receipt with a used number, and two texts for one a
  assert.equal(accept().j.status,'resumed');
  h.rule(()=>accept(),'already-applied',[['humanEscalation',()=>accept({humanEscalation:{item:'i',mark:'m',level:'red',publisher_receipt:'R9',readback:{item:'i',mark:'m'}}})]]);
 });
+
+// The advice of a refusal is followed word for word: then the new content is saved and the task still runs.
+const refused=(r,advice)=>{assert.deepEqual([r.code,r.j.ok],[1,false],JSON.stringify(r.j).slice(0,400));assert.match(r.j.detail,advice);return r;};
+const fine=(r,status)=>{assert.deepEqual([r.code,r.j.status],[0,status],JSON.stringify(r.j).slice(0,500));return r;};
+const running=g=>{const state=g.api.assignmentState(g.api.readAssignment(g.root,'page'));assert.equal(state.closed,false);return state;};
+
+test('the advice for a breach: a fuller report of the same one never cancels the task',{skip:needBase},async t=>{
+ const g=await garden(t),breach=(more={})=>g.spec('assignment-breach',{requestId:'page',breach:{id:'b1',at:at(2),evidence:'chat',text:'May I?',neutralQuestion:'Is the page free?',...more}});
+ fine(breach(),'taken-over');
+ const {detail}=refused(breach({text:'May I start now?'}),/first report stays/).j;
+ assert.match(detail,/second breach by the same delegate cancels the task/);assert.doesNotMatch(detail,/Send new content under a new/);
+ assert.equal(running(g).openQuestion.eventId,'b1:take-over');
+});
+
+test('the advice for an event: the question stays in sight and the new content is saved',{skip:needBase},async t=>{
+ const g=await garden(t),started=(id,evidence)=>g.spec('assignment-event',{requestId:'page',event:{id,event:'started',requestId:'page',evidence,at:at(1)}});
+ fine(started('s1','message 2'),'applied');refused(started('s1','message 5'),/Send new content under a new event ID/);fine(started('s2','message 5'),'applied');
+ fine(g.event(),'applied');
+ refused(started('s1','message 6'),/Question q is still open: answer it or close it with assignment-close first/);assert.equal(running(g).openQuestion.eventId,'q');
+ // Another question: close the first, then a new event ID.
+ refused(g.event({question:'May it wait?'}),/close that with assignment-close. Then send this one under a new event ID/);
+ const close=(question,more={})=>g.spec('assignment-close',{requestId:'page',question,state:'closed-unanswered',reason:'another takes its place',at:at(3),...more});
+ fine(close('q'),'card-closed');refused(started('s1','message 6'),/Send new content under a new event ID/);
+ fine(g.event({id:'q2',question:'May it wait?'}),'applied');assert.equal(running(g).openQuestion.question,'May it wait?');
+ // A question that has its answer has no close.
+ fine(g.spec('assignment-answer',{requestId:'page',question:'q2',at:at(4),cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(4),revision:1}}),'answer-relayed');
+ const again=refused(close('q2'),/has its answer/).j;assert.equal(again.reason,'question-answered');assert.doesNotMatch(again.detail,/recorded already/);
+ // After a result, a new started event would set the task back.
+ fine(g.spec('assignment-event',{requestId:'page',event:{id:'r',event:'result-ready',requestId:'page',evidence:'commit 1',at:at(5),revision:'r1'}}),'applied');
+ refused(started('s1','message 7'),/has a result already/);assert.equal(running(g).state,'result-ready');
+});
+
+test('the advice for a question card: with a new event ID, request_id and dedup_key it is held',{skip:needBase},async t=>{
+ const g=await garden(t),other={question:'Which size?'};fine(g.carded('c',g.card()),'applied');
+ for(const id of ['c','c-again'])refused(g.carded(id,g.card(other)),/new request_id and dedup_key/);
+ fine(g.spec('assignment-close',{requestId:'page',question:'c',state:'closed-unanswered',reason:'another takes its place',at:at(3)}),'card-closed');
+ fine(g.carded('d',g.card({...other,request_id:'page/d',dedup_key:'size'})),'applied');assert.equal(running(g).openQuestion.question,'Which size?');
+});
+
+test('the advice for an asking: after the close, a new event ID and request_id ask anew',{skip:needBase},async t=>{
+ const g=await garden(t),bindings={attention_mark:{red:'please',clear:'none'}};
+ const put=(question,receipt)=>g.spec('assignment-escalate',{requestId:'page',question,at:at(3),item:'item-1',bindings,receipt:{publisher_receipt:receipt,readback:{item:'item-1',mark:'please'}}});
+ fine(g.carded('c',g.card({red_reason:'external'})),'applied');fine(put('c','R1'),'escalated-to-human');
+ refused(put('c','R2'),/close the question with assignment-close. Then send it with a new event ID and a new request_id/);
+ fine(g.spec('assignment-close',{requestId:'page',question:'c',state:'closed-unanswered',reason:'asked anew',at:at(4)}),'card-closed');
+ fine(g.carded('d',g.card({red_reason:'external',request_id:'page/d'})),'applied');
+ assert.equal(fine(put('d','R2'),'escalated-to-human').j.human_escalation?.publisher_receipt??g.api.getQuestionCard({project:g.root,request_id:'page/d'}).card.human_escalation.publisher_receipt,'R2');
+ assert.equal(running(g).openQuestion.eventId,'d');
+});
+
+test('the advice for a check: CI that was pending is saved with the next revision, also after an accepted result',{skip:needBase},async t=>{
+ const pass={criterion:'All prices',status:'pass',evidence:'file'};
+ for(const first of ['pass','fail'])for(const pinned of [true,false]){
+  const g=await garden(t),ready=(id,revision)=>g.spec('assignment-event',{requestId:'page',event:{id,event:'result-ready',requestId:'page',evidence:'commit '+revision,at:at(2),revision}});
+  const check=(revision,ci,status='pass')=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision},checks:[{...pass,status}],ci});
+  if(pinned)fine(ready('r1','r1'),'applied');
+  fine(check('r1','pending',first),first==='pass'?'accepted':'rework');
+  const {detail}=refused(check('r1','green',first),/The first check stays/).j;
+  assert.equal(/request-revision/.test(detail),first==='pass');assert.equal(/result-ready event that has a new event ID/.test(detail),pinned);
+  if(first==='pass')fine(g.spec('request-revision',{requestId:'page',reason:'CI has ended',requestedBy:'Gardener',at:at(3)}),'revision-requested');
+  if(pinned)fine(ready('r2','r2'),'applied');
+  assert.match(JSON.stringify(fine(check('r2','green'),'accepted').j.disposition.ci),/green/);
+ }
+ const g=await garden(t),ask=ci=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1'},checks:[pass],ci,questionCard:{question:'Which one?',options:[{option:'A',consequence:'a'},{option:'B',consequence:'b'}],recommendation:{answer:'A',reason:'r',reversible:true}}});
+ fine(ask('pending'),'blocked-decision');refused(ask('green'),/answer the open question of this check with accept-answer \(revision r1\)/);
+});
+
+test('an event other than a question, sent twice with its sender and hop, is a repetition',{skip:needBase},async t=>{
+ const g=await garden(t),send=()=>g.spec('assignment-event',{requestId:'page',event:{id:'s',event:'started',requestId:'page',evidence:'message 2',at:at(1),sender:'Writer',hop:'up',owner:'Writer'}});
+ fine(send(),'applied');g.rule(send,'duplicate-ignored',[]);
+ const ask=more=>g.event({sender:'Writer',hop:'up',...more});fine(ask(),'applied');g.rule(ask,'duplicate-ignored',[['sender',()=>ask({sender:'Editor'})]]);
+});

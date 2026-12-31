@@ -110,6 +110,14 @@ function resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard:ask
    ...((Array.isArray(asked.sources_checked)?asked.sources_checked:[]).every(s=>card.sources_checked.some(x=>sameContent(x,s)))?[]:['sources_checked'])].map(k=>'questionCard.'+k))];
 }
 
+// How a new check of a revision that was checked already can be saved.
+function checkWay(record,tracked,saved){
+ if(tracked.closed&&tracked.disposition?.decision!=='accepted')return 'The first check stays, and the task was cancelled.';
+ const steps=[tracked.closed&&'open the task again with request-revision',saved.questionCard&&!saved.resumed&&`answer the open question of this check with accept-answer (revision ${saved.revision})`,
+  record.history.some(h=>h.event==='result-ready'&&h.revision)&&'record the result under a new revision, with a result-ready event that has a new event ID','send the check with the new revision'].filter(Boolean);
+ return `The first check stays. To save another one: ${steps.join('; then ')}.`;
+}
+
 export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],escalation,questionCard,sourceIssue,now=new Date()}){
  const root=projectRoot(project),d=delivery&&typeof delivery==='object'?delivery:{};
  const missing=[['requestId',requestId],['delivery.requestId',d.requestId],['delivery.owner',d.owner],['delivery.revision',d.revision]].filter(([,v])=>!text(v)).map(([k])=>k);
@@ -146,7 +154,7 @@ export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],es
  const resuming=saved?.questionCard&&saved.resumed&&saved===record.dispositions.at(-1)&&
   !record.dispositions.some(x=>x.resumesCard===saved.questionCard.request_id)?saved.questionCard.request_id:null;
  if(saved&&!resuming){
-  const other=otherContent(`The check of revision ${d.revision}`,resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard,sourceIssue}),'Check new content under a new revision of the result.',{requestId,revision:d.revision,disposition:saved});
+  const other=otherContent(`The check of revision ${d.revision}`,resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard,sourceIssue}),checkWay(record,tracked,saved),{requestId,revision:d.revision,disposition:saved});
   if(other)return other;
   return {ok:true,status:'reused',reused:true,disposition:saved,comment:null,post:false,writes:[],...(record.trace?{trace:record.trace}:{})};
  }
