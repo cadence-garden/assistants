@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {output,readPath,stat} from './files.mjs';
+import {differing,otherContent} from './known-key.mjs';
 
 // Unattended run: nobody is present to answer. The Gardener and everything it runs
 // never ask the person and never wait. A question that only the person can answer
@@ -52,7 +53,9 @@ export function park(root,state,{question,item=null,owner=null,options=[],recomm
  if(!Array.isArray(options)||options.some(o=>typeof o!=='string'))return {ok:false,status:'returned-unexecuted',invalid:['options: a list of strings'],writes:[]};
  const key=createHash('sha256').update(JSON.stringify([question.trim(),item])).digest('hex').slice(0,16);
  const existing=readParked(root,state.runId).find(e=>e.key===key);
- if(existing)return {ok:true,status:'already-parked',asked:false,entry:existing,writes:[]};
+ const wanted={owner,recommendation,why:text(why)?why.trim():null,options:options.length?options:null};
+ // The entry goes along: whoever parks by itself goes on with it.
+ if(existing)return otherContent('This question',differing(existing,wanted,Object.keys(wanted)),'Park it with other words or for another item.',{asked:false,entry:existing})??{ok:true,status:'already-parked',asked:false,entry:existing,writes:[]};
  const entry={key,question:question.trim(),item,owner,options,recommendation,...(text(why)?{why:why.trim()}:{}),source,at};
  const file=output(root,reportPath(state.runId));
  fs.mkdirSync(path.dirname(file),{recursive:true});

@@ -9,6 +9,7 @@ import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
 import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,chatClosed,oldNumber,askedInChat} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
+import {differing,otherContent,sameContent} from './known-key.mjs';
 
 // The question escalation card and its ticket-check rules, from the
 // pinned Assistant Base package.
@@ -94,6 +95,21 @@ export function dispositionComment(record,d){
 // is returned unexecuted rather than recorded as an undefined status.
 const ciRecord=ci=>typeof ci==='string'?(text(ci)?{status:ci.trim()}:null):ci&&typeof ci==='object'&&text(ci.status)?{status:ci.status.trim(),...(text(ci.link)?{link:ci.link}:{})}:null;
 
+const criterionRecord=(criterion,c)=>{
+ const status=c&&STATUSES.has(c.status)?c.status:'missing';
+ return {criterion,status:status==='pass'&&!text(c?.evidence)?'missing':status,evidence:text(c?.evidence)?c.evidence:null,...(text(c?.note)?{note:c.note}:{})};
+};
+const reviewRecords=reviews=>(Array.isArray(reviews)?reviews:[]).map(r=>({by:String(r.by),status:String(r.status),...(text(r.link)?{link:r.link}:{})}));
+// What a second check of the same revision brings that the saved disposition does not hold.
+function resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard:asked,sourceIssue}){
+ const list=reviewRecords(reviews),card=saved.questionCard;
+ return [...[...byCriterion].filter(([k,c])=>!sameContent(criterionRecord(k,c),saved.criteria?.find(x=>x.criterion===k))).map(([k])=>'checks: '+k),
+  ...(ciRecord(ci)&&!sameContent(ciRecord(ci),saved.ci)?['ci']:[]),...(list.length&&!sameContent(list,saved.reviews)?['reviews']:[]),
+  ...differing(saved,{evidenceRef:d.evidenceRef},['evidenceRef']).map(k=>'delivery.'+k),...differing({sourceIssue:saved.sourceIssue??record.ticket.sourceIssue},{sourceIssue},['sourceIssue']),
+  ...(asked===undefined||asked===null?[]:!card?['questionCard']:[...differing(card,asked,['question','options','recommendation','red_reason']),
+   ...((Array.isArray(asked.sources_checked)?asked.sources_checked:[]).every(s=>card.sources_checked.some(x=>sameContent(x,s)))?[]:['sources_checked'])].map(k=>'questionCard.'+k))];
+}
+
 export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],escalation,questionCard,sourceIssue,now=new Date()}){
  const root=projectRoot(project),d=delivery&&typeof delivery==='object'?delivery:{};
  const missing=[['requestId',requestId],['delivery.requestId',d.requestId],['delivery.owner',d.owner],['delivery.revision',d.revision]].filter(([,v])=>!text(v)).map(([k])=>k);
@@ -129,7 +145,11 @@ export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],es
  const saved=record.dispositions.findLast(x=>x.revision===d.revision);
  const resuming=saved?.questionCard&&saved.resumed&&saved===record.dispositions.at(-1)&&
   !record.dispositions.some(x=>x.resumesCard===saved.questionCard.request_id)?saved.questionCard.request_id:null;
- if(saved&&!resuming)return {ok:true,status:'reused',reused:true,disposition:saved,comment:null,post:false,writes:[],...(record.trace?{trace:record.trace}:{})};
+ if(saved&&!resuming){
+  const other=otherContent(`The check of revision ${d.revision}`,resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard,sourceIssue}),'Check new content under a new revision of the result.',{requestId,revision:d.revision,disposition:saved});
+  if(other)return other;
+  return {ok:true,status:'reused',reused:true,disposition:saved,comment:null,post:false,writes:[],...(record.trace?{trace:record.trace}:{})};
+ }
  if(tracked.closed)return {ok:false,status:'assignment-closed',detail:tracked.disposition?.decision==='accepted'?`Revision ${tracked.disposition.revision} is accepted; request a new revision before checking another.`:'The assignment was cancelled.',revision:d.revision,writes:[]};
  // A later delivery can update the pin, but cannot answer an owner decision.
  // A separately requested revision after acceptance starts its own review.
@@ -139,11 +159,8 @@ export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],es
   revision:pending.revision,writes:[]};
  // Every original criterion is checked. An unlisted criterion, or a pass without
  // an evidence link, is missing. CI and reviews never turn a criterion into a pass.
- const criteria=record.ticket.criteria.map(criterion=>{
-  const c=byCriterion.get(criterion),status=c&&STATUSES.has(c.status)?c.status:'missing';
-  return {criterion,status:status==='pass'&&!text(c?.evidence)?'missing':status,evidence:text(c?.evidence)?c.evidence:null,...(text(c?.note)?{note:c.note}:{})};
- });
- const reviewList=(Array.isArray(reviews)?reviews:[]).map(r=>({by:String(r.by),status:String(r.status),...(text(r.link)?{link:r.link}:{})}));
+ const criteria=record.ticket.criteria.map(criterion=>criterionRecord(criterion,byCriterion.get(criterion)));
+ const reviewList=reviewRecords(reviews);
  // An invalid card is returned unexecuted with its request_id and the field names;
  // nothing is recorded, and the corrected card is resent under the same request_id.
  const asked=questionCard===undefined?null:acceptanceCard(record,{requestId,revision:d.revision,criteria,ci:ciRecord(ci),reviews:reviewList,input:questionCard,now,sequence:record.dispositions.filter(x=>x.revision===d.revision&&x.questionCard).length+1});
@@ -243,6 +260,9 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const current=card.answer;
  const old=oldNumber(current,a,{requestId,request_id:card.request_id});
  if(old?.refusal)return {...old.refusal,resume:null};
+ const unsaved=old?[...(humanEscalation&&typeof humanEscalation==='object'&&!sameContent(humanEscalation,card.human_escalation)?['humanEscalation']:[]),...(above&&!sameContent(above,card.asked_in_chat)?['questionCard.asked_in_chat']:[])]:[];
+ const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes ${current?.revision}.`,{requestId,request_id:card.request_id,next_revision:current?.revision+1,resume:null});
+ if(other)return other;
  if(old)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||a.supersedes!==current.revision))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};
  if(humanEscalation&&typeof humanEscalation==='object')card.human_escalation=humanEscalation;

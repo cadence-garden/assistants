@@ -188,7 +188,9 @@ test('a job recorded by 0.1.23 stays readable and can be finished',{skip:needBas
    gaps:[{criterion:'correct',status:'fail'}],nextOwner:'writer',next:'the same owner fixes the named gaps and delivers a new revision',open:true,commentLink:null}]};
  fs.writeFileSync(file,JSON.stringify(old,null,2)+'\n');
  assert.match(state('old').next,/^rework/);
- assert.equal(judge('old','r1').status,'reused');
+ // The checks of `judge` all pass; what is saved for r1 is a rework, and it stays.
+ assert.equal(judge('old','r1').reason,'known-key-other-content');
+ assert.match(state('old').next,/^rework/);
  assert.equal(fail('old','r2').rework.to,'writer');
  assert.equal(event('old','e3',{revision:'r3'}).acceptance.revision,'r3');
  assert.match(state('old').next,/^verify and accept/);

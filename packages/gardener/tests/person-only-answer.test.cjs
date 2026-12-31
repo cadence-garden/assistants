@@ -133,8 +133,10 @@ test('asked in the chat: the words of the person go to every linked asker, whate
  const blocked=g.api.escalateToHuman({project:g.project,requestId:'a',question:'q',at:at(3)});
  assert.equal(blocked.status,'blocked');assert.match(blocked.next,/askedInChat/);
  assert.equal(g.api.escalateToHuman({project:g.project,requestId:'a',question:'q',at:at(4),askedInChat:'May the page go out?'}).status,'asked-in-chat');
- const r=g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:at(6),answer:'Do as you like.',answeredBy:'Gardener',
+ const send=more=>g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:at(6),answeredBy:'Gardener',...more,
   cardAnswer:{text:'Yes, today. ',reading:'Publish today.',decided_by:'the person',level:'red',basis:'asked',authority_source:'the person',reversible:false,how_to_undo:'none',answered_at:at(5),revision:1}});
+ const before=g.saved();assert.equal(send({answer:'Do as you like.'}).ok,false,'two texts for one answer');assert.equal(g.saved(),before);
+ const r=send();
  assert.equal(r.status,'answer-relayed',JSON.stringify(r).slice(0,300));assert.equal(r.relay.answer,'Yes, today. ');
  assert.deepEqual(r.linked.map(l=>[l.requestId,l.relay.answer]),[['b','Yes, today. ']]);assert.equal(g.open('b'),false);
  assert.doesNotMatch(g.saved(),/Do as you like/);
@@ -155,7 +157,7 @@ const cardOf=(g,requestId)=>g.api.readAssignment(g.project,requestId).history.fi
 test('the receipt of an ordinary card that is linked to it does not count',{skip:needBase},async t=>{
  const g=await garden(t,['a','b']),first=g.card('a','q',true);asked(g.ask('a','q',1,first));
  assert.equal(g.ask('b','q',2,g.card('b','q',false,{dedup_key:'other'}),{linkTo:{request_id:first.request_id,reason:'the same matter'}}).status,'linked');
- for(const level of ['yellow','red']){assert.match(mark(g,'b',3,level).status,/escalated/);refused(g,()=>g.full('a','q',4));refused(g,()=>g.plain('a','q',4));}
+ for(const level of ['yellow','red']){assert.match(mark(g,'b',3,level).status,level==='yellow'?/^escalated/:/^refused/);refused(g,()=>g.full('a','q',4));refused(g,()=>g.plain('a','q',4));}
 });
 
 test('the words of the answer are kept when the receipt stands on the linked card',{skip:needBase},async t=>{

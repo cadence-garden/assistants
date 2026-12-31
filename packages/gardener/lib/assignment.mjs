@@ -10,6 +10,7 @@ import {createRequire} from 'node:module';
 import {projectRoot,output,stat,inside} from './files.mjs';
 import {frontmatter} from './registry.mjs';
 import {children} from './project.mjs';
+import {differing,cardDiffering,otherContent,sameContent} from './known-key.mjs';
 import {validatePreferences,ticketPreferences} from './preferences.mjs';
 import {testHandoff} from './execution-mode.mjs';
 import {delegationTrace,validDelegation,queueBinding,historyBinding,boundCheckpoint,DEFAULT_REWORK_LIMIT} from './delegation-unit.mjs';
@@ -330,6 +331,8 @@ export function confirmQueued({project,requestId,receiver,assignment,confirmedAt
  const confirmation={requestId,receiver,assignment,confirmedAt};
  if(record.confirmation){
   const same=JSON.stringify(record.confirmation)===JSON.stringify(confirmation);
+  const other=same&&otherContent('This confirmation',differing(record.history.find(h=>h.event==='queued'),{evidence},['evidence']),'The first evidence stays.',{requestId});
+  if(other)return other;
   return same?{ok:true,status:'already-confirmed',confirmation,responsibility:'receiver',writes:[],...(record.trace?{trace:record.trace}:{})}:{ok:false,status:'confirmation-mismatch',requestId,recorded:record.confirmation,writes:[]};
  }
  record.confirmation=confirmation;
@@ -405,6 +408,9 @@ export function recordEvent({project,requestId,event}){
      (e.event!==prior.event||e.revision!==prior.revision||e.evidence!==prior.evidence||
       (e.owner!==undefined&&e.owner!==prior.owner)))
    return {ok:false,status:'event-conflict',eventId:e.id,changed:false,writes:[]};
+  const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
+  const other=otherContent(`Event ${e.id}`,[...differing(prior,e,['event','evidence','owner','sender','hop']),...asked],'Send new content under a new event ID.',{eventId:e.id,state:assignmentState(record)});
+  if(other)return other;
   return {ok:true,status:'duplicate-ignored',eventId:e.id,changed:false,state:assignmentState(record),writes:[]};
  }
  if(!record.confirmation)return {ok:false,status:'not-queued',detail:'No queue confirmation is recorded for this request ID.',changed:false,writes:[]};
@@ -576,6 +582,8 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  let plain=text(answer)?answer:text(given?.text)?given.text:null,by=text(answeredBy)?answeredBy:given?.decided_by;
  const missing=[['requestId',requestId],['question',question],['answer',plain],['answeredBy',by],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
  const invalid=answerProblems(given);
+ // Two texts for one answer: only one could be saved.
+ if(cardAnswer&&text(answer)&&text(given.text)&&answer!==given.text)invalid.push('answer: differs from cardAnswer.text; give the words once');
  if(missing.length||invalid.length)return {ok:false,status:'returned-unexecuted',missing:[...missing,...invalid],writes:[]};
  const records=new Map(),load=id=>{if(!records.has(id))records.set(id,readAssignment(root,id));return records.get(id);};
  const record=load(requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
@@ -603,6 +611,9 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  const current=card.answer;
  const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id});
  if(old?.refusal)return old.refusal;
+ const kept=card.answer_notes||[],unsaved=old?[...(text(note)&&!kept.some(n=>n.note===note)?['note']:[]),...((incoming?.answer_notes||[]).some(n=>!kept.some(m=>sameContent(m,n)))?['answer_notes']:[])]:[];
+ const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes ${current?.revision}.`,{requestId,request_id:card.request_id,next_revision:current?.revision+1});
+ if(other)return other;
  if(old)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
  const notes=[...(card.answer_notes||[])];for(const n of incoming?.answer_notes||[])if(!notes.some(m=>JSON.stringify(m)===JSON.stringify(n)))notes.push(n);
  const holder=record.ticket.caller;
@@ -793,7 +804,7 @@ function receiveCard(root,record,e){
  const hopId=`${card.request_id}/h${card.chain.length+1}`;
  // Replay: the same request_id and hop_id returns the recorded state; never forwards twice.
  for(const other of ledger(root))for(const h of other.history||[])if(h.hopId===hopId&&h.questionCard?.request_id===card.request_id)
-  return stop({ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
+  return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),'Send another question under a new event ID, with a new request_id on its card.',{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
  const base={questionCard:card,holder,sender,hop:kind,...(wrapped?{wrappedFromV1:true}:{})};
  // No repeated owner: the hop is not added; the card goes to bindings.unresolved_owner.
  if(card.chain.some(h=>h?.owner===holder))return {card,mode:'unresolved',status:'unresolved-owner',entry:{...base,unresolvedOwner:true},
@@ -867,7 +878,8 @@ export function resumeOnStub({project,requestId,question,at}){
 // Top escalation: no caller above, so the top Gardener asks the person through
 // Publisher. Without a receipt this returns the Publisher request only; the card
 // records human_escalation only after the Publisher readback. No tracker write here.
-export function escalateToHuman({project,requestId,question,bindings,level='red',item,receipt,at,askedInChat:words}){
+export function escalateToHuman({project,requestId,question,bindings,level:wanted,item,receipt,at,askedInChat:words}){
+ const level=wanted??'red';
  const root=projectRoot(project),missing=[['requestId',requestId],['question',question]].filter(([,v])=>!text(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
@@ -876,7 +888,11 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  if(record.parent)return {ok:false,status:'not-top-gardener',detail:'A delegate Gardener forwards the card to its caller Gardener; only the top Gardener escalates to the person.',writes:[]};
  const card=entry.questionCard;
  // A red card of which the person only got a notice can still be put to them.
- if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card)))return {ok:true,status:'already-escalated',human_escalation:card.human_escalation,changed:false,writes:[]};
+ if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card))){
+  const he=card.human_escalation,back=receipt?.readback;
+  const differs=[...differing(he,{level:wanted,item},['level','item']),...(receipt&&(receipt.publisher_receipt!==he.publisher_receipt||differing(he,{item:back?.item,mark:back?.mark},['item','mark']).length)?['receipt']:[]),...(text(words)&&words!==card.asked_in_chat?.words?['askedInChat']:[])];
+  return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close and send it again.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
+ }
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
  if(level==='red'&&card.red_reason&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};
  // Where the chat is open, the card records what was asked there. A mark in the call closes it only
@@ -991,7 +1007,7 @@ export function closeQuestionCard({project,requestId,question,state,reason,at}){
  const entry=record.history.find(h=>h.id===question&&h.event==='blocked'&&h.questionCard);
  if(!entry)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
  const card=entry.questionCard;
- if(cardClosed(card))return {ok:true,status:'already-closed',request_id:card.request_id,changed:false,writes:[]};
+ if(cardClosed(card))return otherContent(`The close of ${card.request_id}`,differing(card.closure,{state,reason},['state','reason']),card.closure?'The first close stays.':'The question was closed by its answer.',{request_id:card.request_id})??{ok:true,status:'already-closed',request_id:card.request_id,changed:false,writes:[]};
  if(state==='declined'&&card.answer?.level!=='yellow')return {ok:false,status:'refused',reason:'declined-needs-yellow-answer',detail:'Only a yellow card whose yellow answer went down can be declined; close an unanswered card as returned-unexecuted or closed-unanswered.',writes:[]};
  card.closure={state,reason,at};
  const file=saveAssignment(root,record);
@@ -1013,7 +1029,7 @@ export function clearHumanMark({project,requestId,question,bindings,receipt,at})
  const card=entry.questionCard,he=card.human_escalation;
  if(!he)return {ok:false,status:'not-escalated',detail:'No attention mark was set for this card.',request_id:card.request_id,writes:[]};
  if(!cardClosed(card))return {ok:false,status:'card-open',detail:'The mark is cleared only when the card closes (answered, returned unexecuted, closed unanswered or declined).',request_id:card.request_id,writes:[]};
- if(he.cleared||he.released)return {ok:true,status:'already-cleared',human_escalation:he,changed:false,writes:[]};
+ if(he.cleared||he.released)return otherContent(`The clearing of ${card.request_id}`,receipt&&receipt.publisher_receipt!==(he.cleared??he.released).publisher_receipt?['receipt']:[],'The first receipt stays.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-cleared',human_escalation:he,changed:false,writes:[]};
  const {cards:open,skippedRecords}=listOpenQuestionCards({project:root,escalatedItem:he.item}),others=open.filter(c=>c.request_id!==card.request_id);
  // A damaged record may hold an open card for this item: the mark stays until it is repaired.
  if(skippedRecords)return {ok:false,skippedRecords,status:'blocked',gap:'damaged-records',detail:`The attention mark stays: these assignment records are damaged and may hold an open card for the item: ${skippedRecords.join(', ')}. Repair them first.`,request_id:card.request_id,item:he.item,changed:false,writes:[]};
@@ -1118,7 +1134,8 @@ export function recordBreach({project,requestId,breach}){
  const record=readAssignment(root,requestId);
  if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  if(!record.confirmation)return {ok:false,status:'not-queued',writes:[]};
- if(record.history.some(h=>h.kind==='breach'&&h.id===b.id))return {ok:true,status:'duplicate-ignored',breachId:b.id,breaches:breachesOf(record,record.history.find(h=>h.kind==='breach'&&h.id===b.id).delegate).length,writes:[]};
+ const known=record.history.find(h=>h.kind==='breach'&&h.id===b.id),taken=record.history.find(h=>h.id===`${b.id}:take-over`);
+ if(known)return otherContent(`Breach ${b.id}`,[...differing(known,b,['text','evidence','delegate']),...(taken&&text(b.neutralQuestion)&&b.neutralQuestion.trim()!==taken.question?['neutralQuestion']:[])],'Send new content under a new ID.',{breachId:b.id})??{ok:true,status:'duplicate-ignored',breachId:b.id,breaches:breachesOf(record,known.delegate).length,writes:[]};
  const before=assignmentState(record);
  if(before.closed)return {ok:false,status:'assignment-closed',state:before,writes:[]};
  const delegate=text(b.delegate)?b.delegate:before.owner;

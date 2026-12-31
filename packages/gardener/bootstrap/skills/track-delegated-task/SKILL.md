@@ -40,7 +40,9 @@ only after it occurred, with `npm run gardener -- assignment-event --spec <event
   (commit SHA, PR head or immutable evidence URL). Acceptance checks only the latest one,
   and every later result needs a new event ID and revision. A relayed event carries no
   `revision` (see Relay).
-- A repeated event ID is `duplicate-ignored`. A `result-ready` event that repeats an ID or
+- A repeated event ID with the same content is `duplicate-ignored`. With other content it is
+  refused, saves nothing and names what `differs`: send that under a new event ID. The same rule
+  holds for a confirmation, a card's `request_id`, a breach, a receipt and a close. A `result-ready` event that repeats an ID or
   revision with other content, or brings back an older revision, is `event-conflict`:
   keep the recorded result. If the receiver has a new one, record it under a new event ID
   and revision. Events before a queue confirmation
@@ -121,7 +123,7 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   (`hop: "area"`, `sender`) for an area this Gardener owns (the assignment scope
   or a registered child); otherwise `invalid_input:sender_not_child` names the
   right owner. A changed `request_id` or `correlation_id` is a mismatch; a
-  replayed `hop_id` returns the recorded state; an owner already in `chain[]`
+  replayed `hop_id` with the same question returns the recorded state; an owner already in `chain[]`
   goes to `bindings.unresolved_owner`.
 - A matching open `dedup_key` at this holder links the asker (no second relay);
   a closed one with the same `sources_checked` reuses its answer.
