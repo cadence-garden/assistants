@@ -171,3 +171,39 @@ test('parked works in the morning after, and an answered question leaves the lis
  assert.equal(g.run('parked').j.count,0);assert.deepEqual(g.run('way','--open').j.open.own,[]);
  assert.equal(g.run('parked','--unattended','--run-id','night-1').j.count,1);
 });
+
+test('the form for an answer takes only the words of the person: a field that it does not know saves nothing',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',false);
+ const form={kind:'answer',requestId:'page',question:'q',words:'Yes.',reading:'With tax.',how_to_undo:null},before=g.files();
+ const r=g.way({...form,decided_by:'Gardener',level:'green'});
+ assert.deepEqual([r.code,r.j.saved,r.j.faults.map(f=>f.field)],[1,[],['decided_by','level']]);assert.equal(g.files(),before);
+ assert.match(r.j.faults[0].expected,/words of the person.*assignment-answer/);
+ assert.deepEqual(r.j.form,form,'the form comes back without them');
+ assert.match(g.run('way','--open').j.forms.answer.words,/assignment-answer/);
+ // The way that it names: the Gardener's own answer stays its own.
+ const own={text:'Yes.',decided_by:'Gardener',level:'green',basis:'the plan',authority_source:'the task',reversible:true,how_to_undo:'a newer answer',answered_at:at(3),revision:1};
+ assert.equal(g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(3),cardAnswer:own})).code,0);
+ assert.equal(g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard.answer.decided_by,'Gardener');
+});
+
+test('a task that is blocked without a question waits in the list; only a record that cannot be read is damaged',{skip:needBase},async t=>{
+ const g=await garden(t);for(const id of ['page','other','broken'])g.task(id);
+ assert.equal(g.run('assignment-event','--spec',g.put('form.json',{requestId:'page',event:{id:'b1',event:'blocked',requestId:'page',at:at(2),evidence:'no access'}})).code,0);
+ g.ask('other','q',true);
+ const file=path.join(g.root,g.api.recordPath('broken'));fs.writeFileSync(file,'{');
+ const {open}=g.run('way','--open').j,[mine]=open.tasks.filter(x=>x.requestId==='page');
+ assert.deepEqual(open.tasks.map(x=>x.requestId).sort(),['other','page']);assert.deepEqual([mine.last.event,mine.last.evidence],['blocked','no access']);
+ assert.equal(open.damaged.length,1);assert.ok(!JSON.stringify(open.damaged).includes('page'));
+ assert.deepEqual(open.questions.filter(q=>q.requestId==='page').map(q=>[q.question,q.words,q.person_only]),[['b1',null,false]]);
+});
+
+test('accept-answer below another Gardener names the field for the card that came down, and takes it',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page',{parent:{requestId:'all',link:'chat/top'}});
+ const held=g.run('accept-result','--spec',g.put('form.json',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
+  questionCard:{question:'Shall this be merged?',red_reason:'merge',options:[{option:'Yes',consequence:'On the site'},{option:'No',consequence:'It waits'}],recommendation:{answer:'Yes',reason:'The checks pass',reversible:true}}})).j;
+ assert.equal(held.status,'blocked-decision',JSON.stringify(held).slice(0,300));
+ const answer={text:'Yes.',reading:'Merge it.',decided_by:'the person',level:'red',basis:'asked',authority_source:'the person',reversible:true,how_to_undo:'Revert it',answered_at:at(4),revision:1};
+ const send=more=>g.run('accept-answer','--spec',g.put('form.json',{requestId:'page',revision:'r1',at:at(5),answer,...more})),before=g.files(),r=send();
+ assert.equal(r.j.status,'refused');assert.match(r.j.detail,/questionCard/);assert.equal(g.files(),before);
+ assert.equal(send({questionCard:{...held.questionCard,asked_in_chat:{words:'May it be merged?',at:at(3)}}}).j.status,'resumed');
+});

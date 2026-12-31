@@ -29,7 +29,7 @@ const HINTS={
  returnRoute:'<the address of this chat, where the result goes>',
  parentAddress:'<the address of this chat, where questions of the helper go>',
  rules_read:'<comes from the first call: a form with only "kind" and "recipient">',
- requestId:'<the task>',question:'<the ID of the question>',words:'<what the person said, unchanged>',
+ requestId:'<the task>',question:'<the ID of the question>',words:'<what the person said, unchanged; this form takes nothing else, your own answer goes through assignment-answer>',
  reading:'<your understanding of these words, in one sentence>',how_to_undo:'<the way back from this decision, or null>',
 };
 const CONTENT=['outcome','criteria','scope','authority','returnRoute','parentAddress'],FILLED=['requestId','correlationId','caller','chainOfCommand','rules_read'];
@@ -247,7 +247,9 @@ function answerText(record,entry){
 }
 
 function answerPerson({root,now,form}){
- const faults=[],add=(...f)=>faults.push(fault(...f)),{requestId,question,words,reading,how_to_undo:how,replaces}=form;
+ const faults=[],add=(...f)=>faults.push(fault(...f)),{requestId,question,words,reading,how_to_undo:how,replaces,kind,...unknown}=form;
+ // A dropped field would change who said what: every answer from here is saved as the person's.
+ for(const [k,v] of Object.entries(unknown))add(k,v,'no such field. This form saves only the words of the person, as their answer. Your own answer to a helper goes through assignment-answer, with decided_by in its cardAnswer');
  for(const k of ['requestId','question','words','reading'])if(!good(form[k]))add(k,form[k],'a text that is filled in: '+HINTS[k].slice(1,-1));
  if(how!==null&&!good(how))add('how_to_undo',how,'a text that is filled in, or null: the way back from this decision');
  if(replaces!==undefined&&(!Number.isInteger(replaces)||replaces<0))add('replaces',replaces,'the number of the answer to replace, or leave the field out');

@@ -89,7 +89,8 @@ evidence links, decision and next owner.
   Where the project takes the chat (`cadence.personQuestions` in `package.json` is `"chat"`, or
   is not there and `.cadence/publisher/bindings/` is missing or empty): ask the person in the
   chat and record it with `accept-answer` and `{requestId, revision, askedInChat, at}` (the words
-  you used).
+  you used). Below another Gardener, send the card that came down with the answer as
+  `questionCard` beside `answer` instead.
   Either way the `answer` holds: `text` the person's words unchanged, `reading` how you understand
   them, `decided_by` "the person", `level` red, `answered_at` after the question. If the
   assignment is cancelled while the card is open, the card closes unanswered

@@ -239,7 +239,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  // Below another Gardener the record of the chat comes down with the answered card.
  const above=record.parent&&incoming?.request_id===card.request_id?askedInChat(incoming):null;
  const refusal=needsPerson(root,[{...card,human_escalation:escalation,asked_in_chat:above??card.asked_in_chat}],{request_id:card.request_id},{given:a,by:'accept-answer',field:'answer'});
- if(refusal)return {...refusal,resume:null};
+ if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' Below another Gardener, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
  const current=card.answer;
  if(current&&a.revision===current.revision)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||a.supersedes!==current.revision))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};

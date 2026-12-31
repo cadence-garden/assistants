@@ -465,7 +465,7 @@ export const askedByReceipt=escalation=>text(escalation?.publisher_receipt)&&esc
 const wentToPerson=card=>Boolean(card?.red_reason)&&askedByReceipt(card.human_escalation);
 // When the person was asked, as the card shows it; null where it does not.
 const askingOf=card=>wentToPerson(card)?{at:card.human_escalation.raised_at}:card?.red_reason?askedInChat(card):null;
-const cardsOf=(records,requestId)=>records.flatMap(r=>(r.history||[]).filter(h=>h.questionCard?.request_id===requestId).map(h=>h.questionCard));
+const cardsOf=(records,requestId)=>!requestId?[]:records.flatMap(r=>(r.history||[]).filter(h=>h.questionCard?.request_id===requestId).map(h=>h.questionCard));
 const plainWords=q=>String(q??'').toLowerCase().replace(/\s+/g,' ').trim();
 const sameQuestion=(a,b)=>plainWords(a.question)===plainWords(b.question)&&(a.request_id===b.request_id||a.dedup_key===b.dedup_key);
 // Proof stands on the card itself. It is taken over only from a card that asks this very question:
