@@ -9,7 +9,9 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const {describe} = require('../lib/block/block.cjs');
 const {candidates} = require('../lib/python-runtime.cjs');
-const CASES = require('./block-cases.json');
+// Invented values in the form of a key, put together only here: no file of the repository may hold such a form.
+const KEYS = {'{bearer}': 'Bear' + 'er abcdefgh1', '{key head}': '-----BEGIN ' + 'PRIVATE KEY-----'};
+const CASES = JSON.parse(Object.entries(KEYS).reduce((text, [name, value]) => text.replaceAll(name, value), fs.readFileSync(path.join(__dirname, 'block-cases.json'), 'utf8')));
 const LIB = path.join(__dirname, '..', 'lib', 'block'), BIN = path.join(__dirname, '..', 'bin', 'cadence-assistant-base.cjs');
 const {description, cases, refusal, state, template, files, brokenDescriptions} = CASES, OP = 'order', copy = v => JSON.parse(JSON.stringify(v));
 const broken = change => { const d = copy(description); Object.assign(d.operations[OP], change); return d; };
@@ -21,8 +23,8 @@ test('Node.js: every case, to the letter', () => {
   for (const {name, input, faults} of cases) assert.deepEqual(block.check(OP, input), faults, name);
   assert.deepEqual(block.refusal(OP, block.check(OP, refusal.input)), refusal.answer);
   assert.deepEqual(block.state(OP, state.words, {field: state.field, input: block.example(OP)}), state.answer);
-  assert.equal(block.state(OP, CASES.stateWithKey.words).error, CASES.stateWithKey.error);
-  for (const start of ['gh' + 'p_', 'npm' + '_', 'sk' + '-', 'Bearer ']) assert.match(block.check(OP, {...block.example(OP), kind: start + 'abcdefgh'})[0].found, /^a text of \d+ signs, not shown/, start);
+  for (const {words, error} of CASES.wordsWithKeys) assert.equal(block.state(OP, words).error, error);
+  for (const start of ['gh' + 'p_', 'npm' + '_', 'sk' + '-', 'Bear' + 'er ']) assert.match(block.check(OP, {...block.example(OP), kind: start + 'abcdefgh'})[0].found, /^a text of \d+ signs, not shown/, start);
   assert.deepEqual(block.template(OP), template);
   for (const {name, change, error} of brokenDescriptions) assert.throws(() => describe(broken(change)), {message: error}, name);
 });
@@ -46,6 +48,7 @@ test('Python: every case, to the letter', t => {
   if (!command) { assert(!process.env.CI, 'on CI Python has to be there'); t.skip('no Python 3.11 here'); return; }
   const dir = folder(t), script = path.join(dir, 'run.py');
   fs.writeFileSync(script, `import json, os, sys
+from datetime import date
 from pathlib import Path
 from cadence_block import describe
 all_cases = json.loads(Path(sys.argv[1]).read_text('utf-8'))
@@ -69,15 +72,19 @@ print(json.dumps({
     'cases': [block.check(op, one['input']) for one in all_cases['cases']],
     'refusal': block.refusal(op, block.check(op, all_cases['refusal']['input'])),
     'state': block.state(op, all_cases['state']['words'], all_cases['state']['field'], block.example(op)),
-    'withKey': block.state(op, all_cases['stateWithKey']['words'])['error'],
+    'withKeys': [block.state(op, one['words'])['error'] for one in all_cases['wordsWithKeys']],
+    'day': block.check(op, date(2026, 12, 30)),
     'template': block.template(op), 'files': list(files()), 'broken': list(broken())}))
 `);
-  const {status, stdout, stderr} = spawnSync(command[0], [...command.slice(1), script, path.join(__dirname, 'block-cases.json')], {cwd: dir, encoding: 'utf8', windowsHide: true, env: {...process.env, PYTHONPATH: LIB, PYTHONDONTWRITEBYTECODE: '1'}});
+  const filled = path.join(dir, 'cases.json');
+  fs.writeFileSync(filled, JSON.stringify(CASES));
+  const {status, stdout, stderr} = spawnSync(command[0], [...command.slice(1), script, filled], {cwd: dir, encoding: 'utf8', windowsHide: true, env: {...process.env, PYTHONPATH: LIB, PYTHONDONTWRITEBYTECODE: '1'}});
   assert.equal(status, 0, stderr);
   const out = JSON.parse(stdout);
   cases.forEach(({name, faults}, i) => assert.deepEqual(out.cases[i], faults, name));
   assert.deepEqual([out.refusal, out.state, out.template], [refusal.answer, state.answer, template]);
-  assert.equal(out.withKey, CASES.stateWithKey.error);
+  assert.deepEqual(out.withKeys, CASES.wordsWithKeys.map(one => one.error));
+  assert.deepEqual(out.day.map(({field, kind, found}) => [field, kind, found]), [['(input)', 'type', '"2026-12-30"']], 'a day in YAML');
   assert.deepEqual(out.files, files.map(one => one.faults));
   assert.deepEqual(out.broken, brokenDescriptions.map(one => one.error));
 });
@@ -160,6 +167,26 @@ test('a form that is tried first: the answer shows the right call, and takes not
   assert.deepEqual(placesOf(call('inbox', 'arrive', {packet: 1}, '--force', ...ME)), ['--force unknown', '--sender missing', 'packet type', 'skill missing', 'required missing']);
   const form = call('question', 'person', '--template');
   assert.deepEqual(form, {status: 0, dir: form.dir, answer: {requestId: '<an ID: small letters, digits and hyphens, at most 80 signs>', words: "<the person's own words, whole and unchanged>"}});
+});
+
+test('a key in the words of a call never comes back, wherever it stands', t => {
+  const call = project(t), key = 'gh' + 'p_' + 'a1B2'.repeat(9);
+  call('question', 'station', STATION);
+  const calls = [['question', key], ['question', 'person', key], ['question', 'person', 'a.json', key], ['question', 'person', `--${key}`], ['question', 'person', `--token=${key}`], ['question', 'person', '--api-key', key], ['question', 'person', `--${key}=1`],
+    ['question', 'person', '--station', key], ['question', 'person', '--order', key], ['question', 'person', {requestId: key, words: 'yes'}], ['question', 'person', {[key]: key}], ['inbox', 'arrive', {}, '--sender', key]];
+  for (const words of calls) {
+    const {status, answer} = call(...words);
+    assert.equal(status, 1);
+    assert(!JSON.stringify(answer).includes(key), JSON.stringify(words).replaceAll(key, '<key>'));
+  }
+  const short = call('question', 'person', '--token=abc');
+  assert.deepEqual(short.answer.faults[0], {field: '--token', kind: 'unknown', found: '--token', expected: 'one of --station, --sender, --order, with its value as the next word'});
+});
+
+test('inbox judge takes null beside "missing", as the unit does', () => {
+  const block = describe(path.join(ROOT, 'units/command/blocks/inbox.block.json')), input = {...block.example('judge'), fields: [{name: 'scope', answer: 'missing', source: null, quote: null}]};
+  assert.deepEqual(block.check('judge', input), []);
+  assert.equal(block.check('judge', {...input, fields: [{...input.fields[0], answer: 'value', value: 'a'}]}).length, 2);
 });
 
 test('project-context: a wrong registry gets all its faults, and what only the script knows comes in the same form', t => {

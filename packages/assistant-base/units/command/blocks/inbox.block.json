@@ -84,8 +84,8 @@
         "name": { "type": "string", "format": "text" },
         "answer": { "enum": [ "missing", "value" ] },
         "value": { "description": "the value of the field, not empty" },
-        "source": { "type": "string", "format": "text", "description": "where in the order it stands" },
-        "quote": { "type": "string", "format": "text", "description": "the words of the order, letter for letter" }
+        "source": { "type": [ "string", "null" ], "format": "text", "description": "where in the order it stands" },
+        "quote": { "type": [ "string", "null" ], "format": "text", "description": "the words of the order, letter for letter" }
        },
        "additionalProperties": true,
        "allOf": [

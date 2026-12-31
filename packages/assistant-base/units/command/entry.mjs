@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import handler from '../../lib/block/block.cjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), { describe, show, FILE } = handler;
+const HERE = path.dirname(fileURLToPath(import.meta.url)), { describe, show, say, nameOf, FILE } = handler;
 export const NAMES = ['question', 'inbox', 'helper', 'effect', 'release'];
 const OPTIONS = ['station', 'sender', 'order'];
 const WITHOUT_FILE = ['question status', 'inbox status', 'helper status', 'effect report'];
@@ -31,14 +31,20 @@ export function read(words) {
     if (!words[i].startsWith('--')) { plain.push(words[i]); continue; }
     const name = words[i].slice(2), value = words[i + 1];
     if (name === 'template') { template = true; continue; }
-    if (!OPTIONS.includes(name)) { faults.push(fault(words[i], 'unknown', words[i], `one of ${list(OPTIONS.map(one => `--${one}`))}`)); if (value && !value.startsWith('--')) i += 1; continue; }
+    if (!OPTIONS.includes(name)) { 
+      // `--name=value`: the value may be a key, so only the name comes back.
+      const [before] = words[i].split('='), joined = before !== words[i];
+      faults.push(fault(nameOf(before), 'unknown', nameOf(before), `one of ${list(OPTIONS.map(one => `--${one}`))}${joined ? ', with its value as the next word' : ''}`));
+      if (!joined && value && !value.startsWith('--')) i += 1;
+      continue;
+    }
     if (!value || value.startsWith('--')) { faults.push(fault(words[i], 'missing', 'nothing', VALUES[name])); continue; }
     if (Object.hasOwn(options, name)) faults.push(fault(words[i], 'value', 'this option twice', 'one value'));
     options[name] = value;
     i += 1;
   }
   const [unit, operation = null, file = null, ...more] = plain;
-  if (!NAMES.includes(unit)) stop({ ok: false, error: `unknown unit ${unit ?? '(none)'}; use one of ${list(NAMES)}`, faults: [fault('(unit)', unit === undefined ? 'missing' : 'value', unit === undefined ? 'nothing' : show(unit), `one of ${list(NAMES)}`)], example: null });
+  if (!NAMES.includes(unit)) stop({ ok: false, error: `unknown unit ${unit === undefined ? '(none)' : say(unit)}; use one of ${list(NAMES)}`, faults: [fault('(unit)', unit === undefined ? 'missing' : 'value', unit === undefined ? 'nothing' : show(unit), `one of ${list(NAMES)}`)], example: null });
   const block = describe(path.join(HERE, 'blocks', `${unit}.block.json`));
   if (!block.operations.includes(operation)) stop(block.refusal(null, [fault('(operation)', operation === null ? 'missing' : 'value', operation === null ? 'nothing' : show(operation), `one of ${list(block.operations)}`), ...faults]));
 
@@ -75,7 +81,7 @@ export function inputOf({ unit, operation, block, file, faults, tooMany }, root)
 // What a unit refused. Its first word names the field, where it is one of the input.
 export function refusalOf(error, call, input) {
   if (error.refusal) return error.refusal;
-  const words = error.message, name = /^([A-Za-z]+): /.exec(words)?.[1], known = input !== null && typeof input === 'object' && name !== undefined && Object.hasOwn(input, name);
+  const words = say(error.message), name = /^([A-Za-z]+): /.exec(words)?.[1], known = input !== null && typeof input === 'object' && name !== undefined && Object.hasOwn(input, name);
   if (!call) return { ok: false, error: words, faults: [fault(null, 'state', null, words)], example: null };
   return call.block.state(call.operation, words, known ? { field: name, input } : {});
 }

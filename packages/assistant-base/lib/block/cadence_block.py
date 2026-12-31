@@ -18,6 +18,8 @@ GAP = r'\s\u0085\ufeff\u001c-\u001f'
 SHOWN = 100  # more signs of a value are not shown
 KNOWN_KEY = re.compile(r'(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8}|-----BEGIN|(?:[Bb]earer|[Bb]asic) [A-Za-z0-9._~+/=-]{8}|://[^' + GAP + r'/@]*:[^' + GAP + '/@]+@')
 KEY_NAME = re.compile('passw|passphrase|secret|token|credential|authorization|api[-_]?key|private[-_]?key', re.I | re.A)
+ASSIGNED = re.compile('(?:' + KEY_NAME.pattern + ')[a-z0-9_-]*=[^' + GAP + ']', re.I | re.A)
+PART = re.compile('[^' + GAP + r']*-----BEGIN[\s\S]*|[^' + GAP + ']*(?:[Bb]earer|[Bb]asic) [^' + GAP + ']+|[^' + GAP + ']+')
 INPUT, FILE, NOTHING = '(input)', '(file)', 'nothing'
 SAFE = 2 ** 53 - 1
 
@@ -27,7 +29,15 @@ def _long_keys(v):
 
 
 def _is_key(v):
-    return KNOWN_KEY.search(v) is not None or bool(_long_keys(v))
+    return KNOWN_KEY.search(v) is not None or ASSIGNED.search(v) is not None or bool(_long_keys(v))
+
+
+def _say(words):  # without the words that may be a key; sums stay
+    def one(m):
+        part = m.group()
+        hide = KNOWN_KEY.search(part) or ASSIGNED.search(part) or any(not re.fullmatch('[0-9a-f]{64}', run) for run in _long_keys(part))
+        return f'({len(part)} signs, not shown)' if hide else part
+    return PART.sub(one, words)
 
 
 def _name_of(v):
@@ -65,7 +75,7 @@ def _type(v):
         return 'boolean'
     if isinstance(v, (int, float)):
         return 'integer' if v == v and abs(v) <= SAFE and v == int(v) else 'number'
-    return 'string' if isinstance(v, str) else 'array' if isinstance(v, list) else 'object'
+    return 'string' if isinstance(v, str) else 'array' if isinstance(v, list) else 'object' if isinstance(v, dict) else 'other'
 
 
 def _json(v):
@@ -98,7 +108,7 @@ def show(value, schema=None, name=''):
     if (schema or {}).get('writeOnly'):
         return '(not shown)'
     kind = _type(value)
-    if kind == 'object' and not isinstance(value, dict):
+    if kind == 'other':
         return _json(_cut(str(value)))  # such as a day in YAML
     if kind == 'object':
         return _cut(f"a record with {', '.join(map(_name_of, _order(value)))}") if value else 'an empty record'
@@ -271,8 +281,7 @@ class Block:
                     break
             if there:
                 found = show(value, s, field)
-        if KNOWN_KEY.search(words) or any(not re.fullmatch('[0-9a-f]{64}', run) for run in _long_keys(words)):
-            words = f"{self.name}{'' if op is None else f' {op}'}: refused. The reason holds a word that may be a key or a token, so it is not shown"
+        words = _say(words)
         example = self.operations[op].get('example') if op in self.operations else None
         return {'ok': False, 'error': words, 'faults': [{'field': field, 'kind': 'state', 'found': found, 'expected': words}], 'example': example}
 

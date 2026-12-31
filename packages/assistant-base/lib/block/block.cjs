@@ -23,17 +23,21 @@ const FORMATS = {
   time: {says: 'a UTC time such as 2026-12-31T10:00:00.000Z', fits: v => /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v},
 };
 const SHOWN = 100; // more signs of a value are not shown
-// What looks like a key or a token is never repeated, neither from a value nor from a name: a known beginning, or a long
-// run of letters and digits. The same holds for every value whose field is called like one.
+// What looks like a key or a token is not repeated, neither from a value nor from a name: a known beginning, a long run of
+// letters and digits, or `password=...`. The same holds for every value whose field is called like one. No rule knows every
+// key: a short one, or one in the form of a UUID (chats have such addresses), is shown in a field with an ordinary name.
 const KNOWN_KEY = /(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8}|-----BEGIN|(?:[Bb]earer|[Bb]asic) [A-Za-z0-9._~+/=-]{8}|:\/\/[^\s/@]*:[^\s/@]+@/;
 const LONG_RUN = /[A-Za-z0-9_+=]{20,}/g;
 const KEY_NAME = /passw|passphrase|secret|token|credential|authorization|api[-_]?key|private[-_]?key/i;
+const ASSIGNED = /(?:passw|passphrase|secret|token|credential|authorization|api[-_]?key|private[-_]?key)[a-z0-9_-]*=[^\s\u0085\ufeff\u001c-\u001f]/i;
 const longKeys = v => (v.match(LONG_RUN) || []).filter(run => /[0-9]/.test(run) && /[A-Za-z]/.test(run));
-const isKey = v => KNOWN_KEY.test(v) || longKeys(v).length > 0;
+const isKey = v => KNOWN_KEY.test(v) || ASSIGNED.test(v) || longKeys(v).length > 0;
 const hidden = v => `a text of ${[...v].length} signs, not shown: it may be a key or a token`;
 const nameOf = v => isKey(v) ? `(a name of ${[...v].length} signs, not shown)` : v;
-// Words of a block may hold sums of its own; they stay.
-const isKeyInWords = v => KNOWN_KEY.test(v) || longKeys(v).some(run => !/^[0-9a-f]{64}$/.test(run));
+// The words of a block, without the ones that may be a key; the rest of the sentence stays. Sums stay too.
+// A word goes with the signs before it, such as a quotation mark, and the head of a key with all that follows.
+const PART = /[^\s\u0085\ufeff\u001c-\u001f]*-----BEGIN[^]*|[^\s\u0085\ufeff\u001c-\u001f]*(?:[Bb]earer|[Bb]asic) [^\s\u0085\ufeff\u001c-\u001f]+|[^\s\u0085\ufeff\u001c-\u001f]+/g;
+const say = words => words.replace(PART, part => KNOWN_KEY.test(part) || ASSIGNED.test(part) || longKeys(part).some(run => !/^[0-9a-f]{64}$/.test(run)) ? `(${[...part].length} signs, not shown)` : part);
 const INPUT = '(input)', FILE = '(file)', NOTHING = 'nothing';
 
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -150,7 +154,7 @@ function createBlock(description) {
         s = s && real(Array.isArray(s.items) ? undefined : /^[0-9]+$/.test(part) ? s.items : s.properties?.[part]);
       }
       if (field !== null && value !== undefined) found = show(value, s, field);
-      if (isKeyInWords(words)) words = `${name}${op === null ? '' : ' ' + op}: refused. The reason holds a word that may be a key or a token, so it is not shown`;
+      words = say(words);
       return {ok: false, error: words, faults: [{field, kind: 'state', found, expected: words}], example: op !== null && has(operations, op) ? operations[op].example ?? null : null};
     },
     // The empty form: each field says what belongs there. What the program knows already is filled in.
@@ -212,4 +216,4 @@ function checkDescription(description) {
 
 // describe(<description or its file>): the block, with check, refusal, state, template, example and read.
 const describe = from => checkDescription(typeof from === 'string' ? JSON.parse(fs.readFileSync(from, 'utf8')) : from);
-module.exports = {describe, show, INPUT, FILE};
+module.exports = {describe, show, say, nameOf, INPUT, FILE};

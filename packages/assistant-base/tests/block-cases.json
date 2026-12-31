@@ -391,5 +391,14 @@
    "error": "description of sample: order: its own example does not pass: count, expected a whole number from 1 to 9"
   }
  ],
- "stateWithKey": { "words": "no such file: c3c3c3c3c3c3c3c3c3c3c3c3", "error": "sample order: refused. The reason holds a word that may be a key or a token, so it is not shown" }
+ "aboutWordsWithKeys": "The values are invented. {bearer} and {key head} stand for a bearer value and the first line of a private key: block.test.cjs puts them in when it runs, because nothing in this repository may look like a key.",
+ "wordsWithKeys": [
+  { "words": "no such file: c3c3c3c3c3c3c3c3c3c3c3c3 in the folder", "error": "no such file: (24 signs, not shown) in the folder" },
+  { "words": "Not covered: write docs/a.md with password=abc", "error": "Not covered: write docs/a.md with (12 signs, not shown)" },
+  { "words": "refused: {bearer}, ask again", "error": "refused: (17 signs, not shown) ask again" },
+  { "words": "refused: \"{bearer}\"", "error": "refused: (18 signs, not shown)" },
+  { "words": "sent as Authorization:{bearer} to the page", "error": "sent as (30 signs, not shown) to the page" },
+  { "words": "key \"{key head}\nabc\ndef\" is there", "error": "key (46 signs, not shown)" },
+  { "words": "Basic things stay, and local_00000000-1111-4222-8333-444444444444 too", "error": "Basic things stay, and local_00000000-1111-4222-8333-444444444444 too" }
+ ]
 }
