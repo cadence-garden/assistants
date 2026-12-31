@@ -38,7 +38,9 @@ test('a changed package runs its own tests, not those of all that depend on it',
   assert.deepEqual([unit.jobs, unit.parts, unit.tests], [['windows', 'sets'], ['assistant-base', ...SETS], ['assistant-base']]);
   assert.deepEqual(plan(['packages/developer/package.json']).jobs, ['release-rehearsal']);
   assert.deepEqual(plan(['packages/assistant-base/package.json']).left, ['scrum-windows', 'complete-answers']);
-  assert.deepEqual([plan(['README.md', 'packages/gardener/README.md', 'packages/gardener/docs/a.md']).left, plan(['packages/gardener/README.md']).packages], [JOBS, ['gardener']]);
+  // A page of a package starts no job, but the tests that may read it run in the job `test`.
+  for (const page of ['README.md', 'docs/a.md']) { const {left, parts, tests, packages} = plan(['README.md', 'packages/gardener/' + page]); assert.deepEqual([left, parts, tests, packages], [JOBS, [], ['gardener'], ['gardener']]); }
+  assert.deepEqual(plan(['packages/developer/README.md']).tests, []);
   const publisher = plan(['README.md', '.github/workflows/publish.yml', 'assistants/publisher/README.md']);
   assert.deepEqual([publisher.jobs, publisher.parts], [['windows', 'release-rehearsal'], ['repository']]);
 });

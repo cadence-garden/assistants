@@ -36,9 +36,9 @@ function needs(file, world) {
   const [, name, inside] = /^packages\/([^/]+)\/(.+)$/.exec(file) ?? [];
   if (name) {
     if (!world.names.includes(name)) return null;
-    const own = {...none, packages: [name]};
-    if (/^(README|CONTRIBUTING)\.md$|^docs\//.test(inside)) return own;
     const tests = world.tested.includes(name) ? [name] : [], jobs = [], parts = [];
+    // Tests read some pages too, such as the installation in the README of the Gardener. The job `test` is enough for that.
+    if (/^(README|CONTRIBUTING)\.md$|^docs\//.test(inside)) return {...none, tests, packages: [name]};
     if (name === BASE) { jobs.push('sets'); parts.push(...setParts(world.sets)); }
     if (name === GARDENER) jobs.push('scrum-linux', 'scrum-windows', 'complete-answers', 'new-project');
     if (inside === 'package.json') jobs.push('release-rehearsal', ...(tests.length ? ['new-project'] : []));
