@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,askInChat,chatClosed,oldNumber,askedInChat,askedByReceipt,marksOf,answerGate,similarTo,freedBy,otherThanAbove} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,askInChat,chatClosed,oldNumber,askedInChat,askedByReceipt,marksOf,answerGate,similarTo,freedBy,otherThanAbove,otherAsk} from './assignment.mjs';
 import {RED_REASONS,isWord,wordOn,markFromMatter,giveWord,TEXT_A} from './mark.mjs';
 export {RED_REASONS};
 import {reworkProgress} from './delegation-unit.mjs';
@@ -256,6 +256,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId),d=record?.dispositions?.findLast(x=>x.revision===revision&&x.questionCard&&(!cardId||x.questionCard.request_id===cardId));
  if(!d)return {ok:false,status:'unknown-question',requestId,revision,writes:[]};
+ const foreign=otherAsk(d.questionCard,incoming,{requestId,resume:null});if(foreign)return foreign;
  const card=d.questionCard,state=assignmentState(record),marks=marksOf(root,[record]),node=marks.nodeOf(d);
  if(d.cardOutcome==='closed-unanswered')return {ok:false,status:'closed-unanswered',request_id:card.request_id,resume:null,writes:[]};
  if(state.state==='cancelled'&&!card.answer){
@@ -304,7 +305,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   const refusal=answerGate(root,marks,node,{ids:{request_id:card.request_id},given:a,redReason,otherMatter,who:record.ticket.caller,by:'accept-answer',field:'answer',ask:'`accept-answer` and `askedInChat`, or with the receipt'});
   // The Gardener above does not know the new word yet: the same event, with the word, brings it there.
   if(refusal?.changed&&record.parent)return {...refusal,detail:refusal.detail+' Below another Gardener, send assignmentEvent to your caller Gardener instead.',assignmentEvent:{to:record.parent.link,requestId:record.parent.requestId,event:{id:`${card.request_id}:blocked`,event:'blocked',requestId:record.parent.requestId,evidence:record.ticket.sourceIssue||card.origin?.item,at,owner:record.ticket.caller,question:card.question,questionCard:card}},resume:null};
-  if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' Below another Gardener, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
+  if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' If it came down already, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
  }
  if(old?.refusal)return {...old.refusal,resume:null};
  const unsaved=old?[...(text(redReason)&&!marks.active(node)?.own?['red_reason']:[]),...(humanEscalation&&typeof humanEscalation==='object'&&!sameContent(humanEscalation,cardBefore.human_escalation)?['humanEscalation']:[]),...(above&&!sameContent(above,cardBefore.asked_in_chat)?['questionCard.asked_in_chat']:[])]:[];

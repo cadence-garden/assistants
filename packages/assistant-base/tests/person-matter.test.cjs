@@ -216,3 +216,39 @@ test('R2: questions with release that 0.6.0 had linked, the first cancelled ther
   }
  }
 });
+
+// ---- the answer to such a question gets home ----
+
+const LOWEST='example/lowest';
+// The message for `to`, with an edit on its card, laid beside the true one.
+const changed=(g,from,to,edit)=>{
+ const sent=from.messages.find(one=>one.to===to),file=/\.cadence[\\/]+questions[\\/]+messages[\\/]+[a-z0-9]+\.json/i.exec(sent.send)[0],message=JSON.parse(fs.readFileSync(path.join(g.root,file),'utf8'));
+ edit(message.card);const content=JSON.stringify(message),name=`.cadence/questions/messages/${sha256(content)}.json`;fs.writeFileSync(path.join(g.root,name),content);return name;
+};
+const onward=(g,station,received)=>g.good(station,'judge',{requestId:received.requestId,inputDigest:received.judgment.inputDigest,route:'not-mine',reason:'not my area',addition:null});
+for(const way of [[HELPER,WRITER,TOP],[LOWEST,HELPER,WRITER,TOP]])test(`R2 pass: ${way.length} stations, the one below Top remembers release and the asker says null: the answer by a permission gets home, and a later one of the person too`,t=>{
+ const g=chats(t),asker=way[0],down=[...way].reverse().slice(1);
+ if(asker===LOWEST){g.good(undefined,'station',{...STATIONS[HELPER],down:[LOWEST]});g.good(undefined,'station',{owner:'Lowest',address:LOWEST,up:HELPER,down:[]});}
+ const home=answered=>down.reduce((result,station)=>g.pass(result,station),answered);
+ g.ask(WRITER,'q1','release');let sent=g.ask(asker,'q2',null);for(const station of way.slice(1,-1))sent=onward(g,station,g.pass(sent,station));
+ assert.equal(wordSent(sent,TOP),'release');g.pass(sent,TOP);const answered=g.permission('q2');assert.equal(answered.state,'answered',short(answered));
+ const last=home(answered);assert.deepEqual([last.requestId,last.state,last.goesOn?.answer.text],['q2','answered','Yes, by SP-1.']);
+ const later=home(g.person('q2','No, not this week.'));assert.deepEqual([later.state,later.goesOn?.answer.text,later.goesOn?.correction],['answered','No, not this week.',true],short(later.goesOn));
+});
+test('R2 caught: where no station remembers a word, a permission answers nothing: not at Top, and not on a card that comes back',t=>{
+ const g=chats(t);g.pass(onward(g,WRITER,g.pass(g.ask(HELPER,'q2',null),WRITER)),TOP);const refused=g.permission('q2');assert.deepEqual([refused.code,refused.ok],[1,false],short(refused));
+ // A card that claims it all the same: the answer of a permission, and no word.
+ const h=chats(t);h.ask(WRITER,'q1','release');h.pass(onward(h,WRITER,h.pass(h.ask(HELPER,'q2',null),WRITER)),TOP);const back=h.pass(h.permission('q2'),WRITER);
+ const claim=changed(h,back,HELPER,card=>{card.question.redReason=null;}),before=h.saved(),r=h.call(HELPER,'receive',claim);assert.deepEqual([r.code,r.ok],[1,false],short(r));assert.equal(h.saved(),before,'nothing is saved');
+ assert.equal(h.pass(back,HELPER).goesOn.answer.text,'Yes, by SP-1.','the true card is taken');
+});
+test('R2 caught: the station that remembers release asks Top something else for it, and its chat is archived: Top takes the question over with the word',t=>{
+ const g=chats(t);g.ask(WRITER,'q1','release');const received=g.pass(g.ask(HELPER,'q2',null),WRITER);
+ const nested={requestId:'q3',correlationId:'order',upstreamRequestId:'q2',question:'Which page is meant?',kind:'fact',item:'page-7',area:'pages',options:[],recommendation:null,
+  holding:{blockedStep:'answer the question of the helper',checkpointRef:'docs/page.md'},sourcesChecked:[{source:'handbook',state:'read',finding:'it says nothing'}],redReason:null};
+ const top=g.pass(g.good(WRITER,'judge',{requestId:'q2',inputDigest:received.judgment.inputDigest,route:'missing',reason:'I do not know the page',question:nested,to:TOP}),TOP);assert.equal(top.requestId,'q3');
+ g.good(TOP,'gone',{requestId:'q3',address:WRITER,seen:'archived',successor:null});const own=g.mine(g.good(TOP,'status',{requestId:'q3'}));assert.notEqual(own.ok,false,`set-up: Top answers the nested question: ${short(own)}`);
+ const taken=g.good(TOP,'status',{requestId:'q2'});assert.ok(['needs-judgment','ask-person'].includes(taken.state),short(taken));assert.ok(!(taken.judgment?.permitted??[]).includes('mine'),short(taken.judgment?.permitted));
+ const before=g.saved(),refused=g.mine(taken);assert.deepEqual([refused.code,refused.ok],[1,false],short(refused));assert.equal(g.saved(),before);
+ const answered=g.person('q2','Only on Monday.');assert.equal(g.pass(answered,HELPER).goesOn.answer.text,'Only on Monday.');
+});

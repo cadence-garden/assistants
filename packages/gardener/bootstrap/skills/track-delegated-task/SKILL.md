@@ -145,6 +145,11 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   names the questions like it: put all of them to the person in one message, but record the asking
   and the answer for each one, also after one "yes to all". `freed` names open questions that were
   linked and now stand on their own: send each `relay` up, or at the top ask the person.
+- **A `request_id` stands for one question in the whole job**, also below another Gardener. A card that
+  asks something else under a used ID (question, options or recommendation) comes back with
+  `known-key-other-content`; it needs a new ID.
+- `word-added`: the question was here already, and only its word is new. If `answered_before` stands
+  beside it, somebody acts on an earlier answer: send `relay` up, or at the top ask the person now.
 - Answer with `cardAnswer` (decided_by, level, basis, authority_source,
   reversible, how_to_undo, answered_at, revision, supersedes) or pass the
   answered `questionCard` from above; each hop adds one `answer_notes` entry.

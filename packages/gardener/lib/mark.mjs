@@ -3,11 +3,18 @@
 // - `red_reason` on a card says who decides: a word (only the person), null (the one above may), or nothing (not said).
 // - The mark belongs to the matter (item, area, question) and to all that is linked to it, not to one card.
 // - A mark stays for good. No answer, no close and no later card takes it away.
+import {sameContent} from './known-key.mjs';
 const text=v=>typeof v==='string'&&v.trim().length>0;
 const time=v=>{const t=typeof v==='string'?Date.parse(v):NaN;return Number.isNaN(t)?null:t;};
 export const RED_REASONS=Object.freeze(['merge','release','security','protection','deletion','irreversible','external','money','authority']);
 export const isWord=v=>RED_REASONS.includes(v);
 export const plainWords=v=>String(v??'').toLowerCase().replace(/\s+/g,' ').trim();
+
+// What makes a question the one it is, beside its ID. `askDiffers`: what a card says in other words than a saved one;
+// what it leaves out does not count. Two saved cards with one ID are one question only where one of them only repeats the other.
+const given=v=>v!==undefined&&v!==null&&v!=='';
+export const askDiffers=(saved,now)=>['question','options','recommendation'].filter(k=>given(now?.[k])&&(k==='question'?plainWords(saved?.[k])!==plainWords(now[k]):!sameContent(saved?.[k],now[k])));
+export const sameAsk=(a,b)=>Boolean(a.id)&&a.id===b.id&&(!askDiffers(a.card,b.card).length||!askDiffers(b.card,a.card).length);
 
 // What the Gardener that holds a card says about it. It never comes from the other side. The first two mean nothing
 // here; they are dropped so that a later version does not find on a card what only a sender claimed.
@@ -57,18 +64,25 @@ export class Marks{
   this.all=this.groups();
  }
  nodeOf(entry){return this.nodes.find(n=>n.entry===entry);}
+ // The saved copies of one question, itself included.
+ copies(node){return (this.byId.get(node.id)??[]).filter(n=>n===node||sameAsk(n,node));}
+ // The question to which a link goes: the very one that it names, else each with that ID.
+ ends(to){const all=this.byId.get(to?.request_id)??[],one=all.filter(n=>n.record.requestId===to.requestId&&n.entry.id===to.eventId);return one.length?one:all;}
  // A link or a reuse that counts. One that an earlier version made by the key alone counts only between
  // questions of the same matter; else both stand on their own.
  link(node){
   const to=node.entry.linkedTo??node.entry.reusedFrom;
   if(!text(to?.request_id))return null;
-  return to.linked_by_judgement||to.request_id===node.id||(this.byId.get(to.request_id)??[]).some(n=>n.matter===node.matter)?to:null;
+  const ends=this.ends(to).filter(n=>n!==node);
+  if(to.linked_by_judgement)return to;
+  // The same ID with another question, other options or another recommendation is another question.
+  return (to.request_id===node.id?!ends.length||ends.some(n=>sameAsk(n,node)):ends.some(n=>n.matter===node.matter))?to:null;
  }
  groups(){
   const group=new Map(this.nodes.map(n=>[n,n])),top=n=>{while(group.get(n)!==n)n=group.get(n);return n;},join=(a,b)=>group.set(top(a),top(b)),seen=new Map();
   const same=(name,n)=>{if(seen.has(name))join(n,seen.get(name));else seen.set(name,n);};
-  for(const n of this.nodes){same('m'+n.matter,n);if(n.id)same('i'+n.id,n);}
-  for(const n of this.nodes){const to=this.link(n);if(to)for(const other of this.byId.get(to.request_id)??[])join(n,other);}
+  for(const n of this.nodes){same('m'+n.matter,n);if(n.id)for(const other of this.copies(n))join(n,other);}
+  for(const n of this.nodes){const to=this.link(n);if(to)for(const other of this.ends(to))join(n,other);}
   return new Map(this.nodes.map(n=>[n,top(n)]));
  }
  // The mark that stands on this question itself.
@@ -90,15 +104,16 @@ export class Marks{
  // a saved link carries only the mark, and no answer.
  tied(node){
   const to=node.entry.linkedTo&&this.link(node);if(!to)return null;
-  return to.request_id===node.id||![node,...(this.byId.get(to.request_id)??[])].some(n=>this.personal(n))?to:null;
+  const ends=this.ends(to).filter(n=>n!==node);
+  return to.request_id===node.id&&(!ends.length||ends.some(n=>sameAsk(n,node)))||![node,...ends].some(n=>this.personal(n))?to:null;
  }
  // Every question that gets the answer to this one too.
- askersOf(node){return this.nodes.filter(n=>!n.damaged&&n!==node&&node.id&&n.entry.linkedTo?.request_id===node.id&&n.entry.holder===node.entry.holder&&this.tied(n));}
+ askersOf(node){return this.nodes.filter(n=>!n.damaged&&n!==node&&node.id&&n.entry.linkedTo?.request_id===node.id&&n.entry.holder===node.entry.holder&&this.ends(n.entry.linkedTo).some(e=>e===node||sameAsk(e,node))&&this.tied(n));}
  said(node,seen=new Set()){
   if(Object.hasOwn(node.card,'red_reason')||wordOn(node.card))return true;
   // What was said for the first question serves all that are linked to it.
   const to=node.entry.linkedTo?this.link(node):null;seen.add(node);
-  return Boolean(to)&&(this.byId.get(to.request_id)??[]).some(n=>!n.damaged&&!seen.has(n)&&this.said(n,seen));
+  return Boolean(to)&&this.ends(to).some(n=>!n.damaged&&!seen.has(n)&&this.said(n,seen));
  }
  // Marked questions that are perhaps the same matter, without those that somebody already called another one.
  perhaps(node){

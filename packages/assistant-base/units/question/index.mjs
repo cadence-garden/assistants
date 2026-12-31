@@ -431,7 +431,8 @@ class Station {
       if (!successor && card.about && up === this.me.address) { this.takeOver(q); return; }
       to = successor ?? (card.about && up && !isSkipped(card, up) ? up : null);
     }
-    if (to) q.out = [{ to, kind: 'return', card: structuredClone(card) }];
+    // With the word under which it was answered: without it the station below takes no permission.
+    if (to) q.out = [{ to, kind: 'return', card: structuredClone({ ...card, question: { ...card.question, redReason: q.sentWord ?? this.questions.get(q.group)?.sentWord ?? card.question.redReason } }) }];
   }
 
   // The chat that asked `q` is gone: the question it was asked for goes on here.
@@ -565,6 +566,7 @@ class Station {
 
   // What the stations beyond wrote on the card.
   learn(q, card) {
+    q.sentWord ??= card.question.redReason; // a word that a station beyond remembered
     const at = this.position(q);
     q.card.chain = [...q.card.chain.slice(0, at), ...card.chain.slice(at)];
     q.card.limit ??= card.limit;
@@ -737,7 +739,9 @@ function judgedMissing(s, q, { question, to }, { targets }) {
   need(question.upstreamRequestId === q.id && question.correlationId === q.card.question.correlationId, 'question: it does not name the question it is asked for');
   need(!s.questions.has(question.requestId) && !idsBefore(q.card).includes(question.requestId), `${question.requestId}: this ID is already used`);
   s.wait(q, 'waiting');
-  const child = s.add(newCard(s, question, structuredClone(q.card)), { own: true, to, first: q.id });
+  // The word that is remembered here goes along: another station may take the question over.
+  const about = structuredClone({ ...q.card, question: { ...q.card.question, redReason: q.card.question.redReason ?? s.remembered(q) } });
+  const child = s.add(newCard(s, question, about), { own: true, to, first: q.id });
   Object.assign(q, { work: 'nested', nested: child.id, frames: [...q.frames, child.id] });
   s.begin(child);
 }

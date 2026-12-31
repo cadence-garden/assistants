@@ -13,7 +13,7 @@ import {children} from './project.mjs';
 import {knownRoleIds,roleKey} from './role.mjs';
 import {loadInstalledPlant} from './plant-package.mjs';
 import {differing,cardDiffering,otherContent,sameContent} from './known-key.mjs';
-import {Marks,nodesOf,itemOf,matterOf,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
+import {Marks,askDiffers,sameAsk,nodesOf,itemOf,matterOf,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
 import {validatePreferences,ticketPreferences} from './preferences.mjs';
 import {testHandoff} from './execution-mode.mjs';
 import {delegationTrace,validDelegation,queueBinding,historyBinding,boundCheckpoint,DEFAULT_REWORK_LIMIT} from './delegation-unit.mjs';
@@ -439,6 +439,9 @@ export function recordEvent({project,requestId,event}){
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,changed:false,writes:[]};
  if(!EVENTS.includes(e.event))return {ok:false,status:'unknown-event',event:e.event,allowed:EVENTS,changed:false,writes:[]};
  if(e.questionCard!==undefined&&e.event!=='blocked')return {ok:false,status:'returned-unexecuted',missing:[],invalid:['questionCard: only a blocked event carries a question card'],changed:false,writes:[]};
+ // Who decides is said once: a word beside a card that says something else would be lost.
+ if(e.questionCard&&typeof e.questionCard==='object'&&e.red_reason!==undefined&&e.questionCard.red_reason!==undefined&&e.red_reason!==e.questionCard.red_reason)
+  return {ok:false,status:'returned-unexecuted',requestId,request_id:e.questionCard.request_id,missing:[],invalid:['event.red_reason: differs from questionCard.red_reason'],detail:'The event and its card say different things about who decides. Nothing was saved. Say it on the card alone, and send it again.',changed:false,writes:[]};
  const record=readAssignment(root,requestId);
  if(!record)return {ok:false,status:'unknown-request',requestId,changed:false,writes:[]};
  if(e.requestId!==requestId)return {ok:false,status:'request-id-mismatch',expected:requestId,received:e.requestId,changed:false,state:assignmentState(record),writes:[]};
@@ -451,7 +454,7 @@ export function recordEvent({project,requestId,event}){
      (e.event!==prior.event||e.revision!==prior.revision||e.evidence!==prior.evidence||
       (e.owner!==undefined&&e.owner!==prior.owner)))
    return {ok:false,status:'event-conflict',eventId:e.id,detail:eventWay(e.event,assignmentState(record),record,prior),changed:false,writes:[]};
-  if(wordAdded(prior.questionCard,e.questionCard))return addWord(root,record,prior,e.questionCard,{eventId:e.id});
+  if(wordAdded(prior.questionCard,e.questionCard))return addWord(root,record,prior,e,{eventId:e.id});
   const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(prior.questionCard?.red_reason===e.red_reason?[]:differing(prior,e,['red_reason'])),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
   // Only a question keeps who sent it and over which hop. Another event drops both, so they say nothing here.
   const state=assignmentState(record),fields=['event','evidence','owner',...['sender','hop'].filter(k=>prior[k]!==undefined)];
@@ -520,7 +523,7 @@ const askingOf=card=>wentToPerson(card)?{at:card.human_escalation.raised_at}:car
 const entriesWithCard=r=>[...(r.history||[]),...(r.dispositions||[])].filter(e=>e.questionCard);
 // Two copies of one question. Only then was the person asked both at once: a yes holds for the question with its
 // request_id, and never for one that is only like it.
-const sameQuestion=(a,b)=>Boolean(a.id)&&a.id===b.id&&plainWords(a.card.question)===plainWords(b.card.question);
+const sameQuestion=sameAsk;
 // Proof stands on the card itself. It is taken over only from a card that asks this very question.
 function takeOverProof(card,node,others){
  if(!card.red_reason||wentToPerson(card))return;
@@ -533,7 +536,7 @@ function takeOverProof(card,node,others){
 function withProof(marks,node,first,card=structuredClone(node.card)){
  const mark=marks.mark(node);if(!mark)return card;
  if(!marks.active(node)||!isWord(card.red_reason))card.red_reason=mark.red_reason;
- takeOverProof(card,node,[...(first&&first!==node?[first]:[]),...(marks.byId.get(node.id)??[])]);
+ takeOverProof(card,node,[...(first&&first!==node?[first]:[]),...marks.copies(node)]);
  return card;
 }
 // The one question before any answer is saved: may this answer stand on this question and on those that are linked
@@ -542,11 +545,13 @@ function withProof(marks,node,first,card=structuredClone(node.card)){
 function answerRefusal(root,marks,node,{askers=[],ids,given,redReason,otherMatter=[],...how}){
  const mark=marks.mark(node),refuse=more=>({ok:false,status:'refused',...more,...ids,changed:false,writes:[]});
  if(mark){
-  const refusal=needsPerson(root,[node,...askers].map(n=>withProof(marks,n,node)),ids,{given,...how});if(!refusal)return null;
+  const cards=[node,...askers].map(n=>withProof(marks,n,node)),below=Boolean(node.record.parent),refusal=needsPerson(root,cards,ids,{given,...how,below});if(!refusal)return null;
+  // Nobody is asked from below: the question goes up, with the word on its card.
+  const up=()=>{const card=structuredClone(node.card);markFromMatter(marks,node,card);return {relay:upstreamOf(node.record,node.entry,cardUp(node.entry,card,new Date().toISOString()))};},sends=below&&node.entry.event==='blocked'&&node.entry.questionCard&&!askingOf(cards[0]);
   const own=marks.active(node),source=mark.request_id??node.id,before=marks.before(node);
-  return {...refusal,...ids,red_reason:mark.red_reason,red_from:{request_id:source,red_reason:mark.red_reason,at:mark.at??null},...(before.length?{answered_before:before}:{}),
+  return {...refusal,...ids,...(sends?up():{}),red_reason:mark.red_reason,red_from:{request_id:source,red_reason:mark.red_reason,at:mark.at??null},...(before.length?{answered_before:before}:{}),
    detail:[`Only the person answers this question (${mark.red_reason}). The mark comes from ${source}.`,
-    ...(!own&&source!==node.id&&Date.parse(mark.at)>Date.parse(node.at)?[`Put ${source} to the person, or send this question anew with the word.`]:[]),node.entry.questionCard?refusal.detail:'This question was saved without a card, so no answer of the person can be saved for it. Send it as a new event with a question card and the word.',
+    ...(!below&&!own&&source!==node.id&&Date.parse(mark.at)>Date.parse(node.at)?[`Put ${source} to the person, or send this question anew with the word.`]:[]),node.entry.questionCard?refusal.detail:'This question was saved without a card, so no answer of the person can be saved for it. Send it as a new event with a question card and the word.',
     ...(before.length?[`Answered before the mark, and that stands: ${before.map(b=>b.request_id).join(', ')}.`]:[])].join(' ')};
  }
  const unsaid=redReason===undefined&&!marks.said(node),all=[node,...askers].flatMap(n=>marks.perhaps(n)),questions=all.filter((q,i)=>!otherMatter.includes(q.request_id)&&all.findIndex(x=>x.request_id===q.request_id)===i);
@@ -564,7 +569,7 @@ export function answerGate(root,marks,node,{askers=[],ids,given,redReason,otherM
   if(!entry.questionCard)return {...refused,detail:'This question was saved without a card, so it cannot hold the mark. Send it as a new event with a question card and the word. Nothing was saved.',changed:false,writes:[]};
   giveWord(node,redReason,who,at);
   const up=node.record.parent&&entry.event==='blocked';
-  return {...refused,detail:`${TEXT_B_WORD}${ask}.${up?' Below another Gardener, send relay to your caller Gardener instead.':''}`,...(up?{relay:upstreamOf(node.record,entry,cardUp(entry,card,at))}:{}),...freedBy(marks,node),changed:true,writes:saveAssignments(root,[node.record])};
+  return {...refused,detail:up?'The mark is saved, the answer is not. Below another Gardener, send relay to your caller Gardener; only the top Gardener asks the person.':`${TEXT_B_WORD}${ask}.`,...(up?{relay:upstreamOf(node.record,entry,cardUp(entry,card,at))}:{}),...freedBy(marks,node),changed:true,writes:saveAssignments(root,[node.record])};
  }
  const refusal=answerRefusal(root,marks,node,{askers,ids,given,redReason,otherMatter,...how});
  if(refusal)return refusal;
@@ -613,6 +618,7 @@ export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field
   if(other&&below&&!asked)return refuse(`This answer would reach a linked card that asks the person something else (${red.red_reason}). Close ${ids.request_id} with assignment-close, then send both questions up, each on its own.`);
   const {wrong:faulty}=statedWay(root);if(faulty)return refuse(faulty);
   if(!receipt&&!chatOpen(root))return refuse(`It is answered only with the top Gardener's human_escalation and its Publisher receipt. ${chatClosed(root)}`.trim());
+  if(below&&!asked)return refuse('Only the top Gardener asks the person. Send the question up to your caller Gardener: the same event, with the word on its card (relay, where this reply has it). The answer comes down with the card.');
   if(!given)return refuse(receipt?`Send the person's words as ${field}; this short form never answers it.`:`Put it to the person in the chat, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
   if(!asked)return refuse(`Ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
   const wrong=personAnswerGaps(given,asked);
@@ -648,9 +654,9 @@ const cardUp=(entry,card,at,addition)=>({...card,additions:[...(card.additions??
 // Open questions that were linked, and are on their own because the matter belongs to the person: each has to be put to
 // them by itself, so it gets its finished card and its next step. Without the question that the call is about.
 export function freedBy(marks,node){
- const broken=n=>n.entry.linkedTo&&n.entry.linkedTo.request_id!==n.id&&marks.link(n)&&!marks.tied(n),ends=new Set();
- for(const n of marks.nodes)if(broken(n)&&marks.all.get(n)===marks.all.get(node)){ends.add(n);for(const to of marks.byId.get(n.entry.linkedTo.request_id)??[])ends.add(to);}
- const freed=[...ends].filter(n=>!n.damaged&&n!==node&&n.id!==node.id&&n.entry.event==='blocked'&&stateOfNode(n)==='open').map(n=>{
+ const broken=n=>n.entry.linkedTo&&marks.link(n)&&!marks.tied(n),ends=new Set();
+ for(const n of marks.nodes)if(broken(n)&&marks.all.get(n)===marks.all.get(node)){ends.add(n);for(const to of marks.ends(n.entry.linkedTo))ends.add(to);}
+ const freed=[...ends].filter(n=>!n.damaged&&n!==node&&!sameAsk(n,node)&&n.entry.event==='blocked'&&stateOfNode(n)==='open').map(n=>{
   const {record,entry}=n,own=structuredClone(n.card);markFromMatter(marks,n,own);const questionCard=cardUp(entry,own,new Date().toISOString()),at={requestId:record.requestId,question:entry.id,request_id:n.id,questionCard};
   return record.parent?{...at,relay:upstreamOf(record,entry,questionCard),next:'Only the person answers it, and no answer to another question does. Send relay to your caller Gardener.'}
    :{...at,next:'Only the person answers it, and no answer to another question does. Ask them and record that with assignment-escalate (requestId and question as here).'};
@@ -690,7 +696,18 @@ export function otherThanAbove(card,given,sent,way,ids){
 // `questionCard` relayed from above) carries the complete answer block; it resumes
 // the asker once, reaches every linked asker, and a later revision replaces it
 // (answer_history[]) without a second resume.
-export function relayAnswer({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted,red_reason:redReason,other_matter:otherMatter}){
+export function relayAnswer(given){
+ const saved={writes:[]};return withSavedWord(relayTo(given,saved),saved);
+}
+function withSavedWord(done,saved){
+ // The word is saved first, whatever becomes of the rest: then the reply says so.
+ if(!saved.writes.length||done.ok&&done.writes?.length)return done;
+ return {...done,changed:true,detail:[done.detail,'The mark is saved.'].filter(Boolean).join(' '),writes:[...new Set([...saved.writes,...(done.writes??[])])]};
+}
+// A card from above with the same ID answers this question only if it asks the same.
+const otherAsk=(card,incoming,ids)=>otherContent(`Question ${card.request_id}`,incoming?.request_id===card.request_id?askDiffers(card,incoming).map(k=>'questionCard.'+k):[],'The card from above asks something else under this ID, so its answer is not for this question. Ask your caller Gardener for the answer to this one.',{...ids,request_id:card.request_id});
+export {otherAsk};
+function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted,red_reason:redReason,other_matter:otherMatter},saved){
  const root=projectRoot(project),incoming=questionCard&&typeof questionCard==='object'?questionCard:null;
  let given=cardAnswer??incoming?.answer;
  if(Number.isInteger(given?.supersedes))given={...given,supersedes:String(given.supersedes)};
@@ -704,14 +721,15 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   if(!open||open.eventId!==question&&!hidden)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
   const skipped=new Set(),own=entry?.questionCard,reason=incoming?.red_reason;
   ledger(root,skipped);
-  if(own&&reason&&!wordOn(own))takeWord(own,incoming,record);
+  const foreign=own&&otherAsk(own,incoming,{requestId});if(foreign)return foreign;
+  if(own&&reason&&!wordOn(own)){takeWord(own,incoming,record);saved.writes=[saveAssignment(root,record)];}
   // Everybody who asked the same and still waits gets the short answer too.
   // One copy of each task: several of its questions can be linked.
   const loaded=new Map([[requestId,record]]),load=id=>{if(!loaded.has(id))loaded.set(id,readAssignment(root,id));return loaded.get(id);};
   const before=own&&marksOf(root,[record]),all=!own||linkOf(before,entry)?[]:linkedAskers(before,entry).map(l=>{const rec=load(l.requestId),ent=rec.history.find(h=>h.id===l.entry.id);
    return {rec,ent,line:rec.history.find(h=>h.kind==='answer'&&h.question===ent.id&&h.linkedFrom?.requestId===requestId&&h.linkedFrom.question===question)};}).filter(({rec})=>!assignmentState(rec).closed);
   const askers=all.filter(({ent})=>waits(ent)),reached=all.filter(a=>a.line);
-  if(!own&&reason)return needsPerson(root,[{red_reason:reason}],{requestId});
+  if(!own&&reason)return needsPerson(root,[{red_reason:reason}],{requestId},{below:Boolean(record.parent)});
   const marks=marksOf(root,[...loaded.values()]),refusal=answerGate(root,marks,marks.nodeOf(entry),{askers:askers.map(a=>marks.nodeOf(a.ent)),ids:{requestId,...(own?{request_id:own.request_id}:{})},redReason,otherMatter,who:record.ticket.caller});
   if(refusal)return refusal;
   // A stop left this answer with a part of the askers: only the same words may end the work.
@@ -742,8 +760,9 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  const card=entry.questionCard;
  if(incoming&&incoming.request_id!==card.request_id)return {ok:false,status:'request-id-mismatch',expected:card.request_id,received:incoming.request_id,writes:[]};
  if(incoming&&incoming.correlation_id!==card.correlation_id)return {ok:false,status:'correlation-id-mismatch',expected:card.correlation_id,received:incoming.correlation_id,writes:[]};
+ const foreign=otherAsk(card,incoming,{requestId});if(foreign)return foreign;
  const skipped=new Set();ledger(root,skipped);
- if(incoming?.red_reason&&!wordOn(card))takeWord(card,incoming,record);
+ if(incoming?.red_reason&&!wordOn(card)){takeWord(card,incoming,record);saved.writes=[saveAssignment(root,record)];}
  const linkedNow=marksOf(root,[record]);
  if(linkOf(linkedNow,entry))return {ok:false,status:'linked-asker',detail:'This asker is linked to an open card; answer that card and the answer reaches every linked asker.',linkedTo:entry.linkedTo,writes:[]};
  // Adopt the top Gardener's escalation from the card relayed down, never invent one: the top
@@ -806,10 +825,15 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
 // A word that comes down with a card from above.
 // The same card once more, and only its word is new: a word can always be added, also after the card went up without it.
 const wordAdded=(saved,now)=>Boolean(saved&&isWord(now?.red_reason)&&!wordOn(saved)&&!cardDiffering(saved,now).some(k=>k!=='questionCard.red_reason'));
-function addWord(root,{requestId},{id},incoming,more){
+function addWord(root,{requestId},{id},{questionCard:incoming,evidence},more){
  const record=readAssignment(root,requestId),entry=record.history.find(h=>h.id===id),marks=marksOf(root,[record]),node=marks.nodeOf(entry);
+ // An answer that somebody else gave before stands, and whoever asked works with it: no list shows that, so the reply does.
+ const full=entry.questionCard.answer,line=full?null:entry.answeredV1?record.history.findLast(h=>h.kind==='answer'&&h.question===id):null,by=full?.decided_by??line?.answeredBy,stands=(full||line)&&by!==PERSON;
  takeWord(entry.questionCard,incoming,record);
- return {ok:true,status:'word-added',...more,request_id:entry.questionCard.request_id,red_reason:entry.questionCard.red_reason,detail:`This question was here already. Its word is saved now, and only the person answers it.${record.parent?' Send relay to your caller Gardener, also if you sent the question up before.':''}`,
+ const told=[`This question was here already. Its word is saved now, and only the person answers it.${record.parent?' Send relay to your caller Gardener, also if you sent the question up before.':''}`,
+  ...(stands?[`${by} answered it before that, and whoever asked works with this answer until the person's own replaces it (${full?`revision ${full.revision+1}, supersedes "${full.revision}"`:'as cardAnswer with revision 1'}). No list shows this question as open.${record.parent?'':' Ask the person now, with assignment-escalate.'}`]:[]),
+  ...(differing(entry,{evidence},['evidence']).length?['The new evidence is not saved; the first one stays.']:[])];
+ return {ok:true,status:'word-added',...more,request_id:entry.questionCard.request_id,red_reason:entry.questionCard.red_reason,detail:told.join(' '),...(stands?{answered_before:[{request_id:entry.questionCard.request_id,answer:full?full.text??null:line.answer,answered_by:by}]}:{}),
   ...(record.parent?{relay:upstreamOf(record,entry,cardUp(entry,entry.questionCard,new Date().toISOString()))}:{}),...freedBy(marks,node),changed:true,writes:[saveAssignment(root,record)],state:assignmentState(record)};
 }
 function takeWord(card,incoming,record){
@@ -938,7 +962,7 @@ export function openQuestionByKey(root,holder,node,skipped,marks=marksOf(project
  const base=projectRoot(root),records=ledger(base,skipped);let closed=null;
  for(const record of records)for(const h of record.history||[]){
   if(h.event!=='blocked'||!h.questionCard||linkOf(marks,h)||h.reusedFrom||h.answeredV1||h.holder!==holder)continue;
-  if(h.questionCard.request_id!==node.id&&(h.questionCard.dedup_key!==node.card.dedup_key||matterOf(record,h)!==node.matter))continue;
+  if(h.questionCard.request_id===node.id?!sameAsk({id:node.id,card:h.questionCard},node):h.questionCard.dedup_key!==node.card.dedup_key||matterOf(record,h)!==node.matter)continue;
   const match={requestId:record.requestId,eventId:h.id,request_id:h.questionCard.request_id,holder,card:h.questionCard};
   if(!cardClosed(h.questionCard))return {...match,state:'open'};
   if(!h.questionCard.answer)continue;
@@ -1006,10 +1030,10 @@ function receiveCard(root,record,e){
  const hopId=`${card.request_id}/h${card.chain.length+1}`,similar=similarTo(marks,node);
  // Replay: the same request_id and hop_id returns the recorded state; never forwards twice.
  for(const other of ledger(root))for(const h of other.history||[])if(h.hopId===hopId&&h.questionCard?.request_id===card.request_id)
-  if(wordAdded(h.questionCard,e.questionCard))return stop(addWord(root,other,h,e.questionCard,{hopId}));
+  if(wordAdded(h.questionCard,e.questionCard))return stop(addWord(root,other,h,e,{hopId}));
    else return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),ASK_ANEW,{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
- // The number of a question for the person stands for exactly what they are asked: nothing else comes in under it.
- const twin=copies().map(n=>({n,differs:n.damaged||!marks.personal(n)&&!marks.personal(node)?[]:['question','options','recommendation'].filter(k=>k==='question'?plainWords(n.card[k])!==plainWords(card[k]):!sameContent(n.card[k]??null,card[k]??null))})).find(c=>c.differs.length);
+ // An ID stands for exactly one question, marked or not: nothing else comes in under it.
+ const twin=copies().map(n=>({n,differs:n.damaged?[]:askDiffers(n.card,card)})).find(c=>c.differs.length);
  if(twin)return stop(otherContent(`Question ${card.request_id}`,twin.differs,ASK_ANEW,{request_id:card.request_id,recorded:{requestId:twin.n.record.requestId,eventId:twin.n.entry.id}}));
  const reason=marks.active(node)?.own?ownWord(card):copies().map(n=>marks.active(n)).find(m=>m?.own)?.red_reason;
  markFromMatter(marks,node);
@@ -1109,10 +1133,7 @@ export function resumeOnStub({project,requestId,question,at}){
 // Publisher. Without a receipt this returns the Publisher request only; the card
 // records human_escalation only after the Publisher readback. No tracker write here.
 export function escalateToHuman(given){
- const saved={writes:[]},done=escalate(given,saved);
- // The word is saved first, whatever becomes of the asking: then the reply says so.
- if(!saved.writes.length||done.ok&&done.writes?.length)return done;
- return {...done,changed:true,detail:[done.detail,'The mark is saved.'].filter(Boolean).join(' '),writes:[...new Set([...saved.writes,...(done.writes??[])])]};
+ const saved={writes:[]};return withSavedWord(escalate(given,saved),saved);
 }
 function escalate({project,requestId,question,bindings,level:wanted,item,receipt,at,askedInChat:words,red_reason:redReason},saved){
  const level=wanted??'red';
