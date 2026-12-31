@@ -314,14 +314,16 @@ test('a repeated answer goes only to an open question that was linked when the a
  link(g,'late',7);const kept=g.files();
  const again=give(g,{level:'yellow'});assert.deepEqual([again.code,again.j.status],[0,'duplicate-ignored']);assert.equal(g.files(),kept);assert.equal(of(g,'late').answer,undefined);
  // After a crash: one question was closed, one task was cancelled, one is still open.
- const h=await garden(t);h.task('page');h.ask('page','q',false);const tasks=['closed','ended','open'];
+ const h=await garden(t);h.task('page');h.ask('page','q',false);const tasks=['closed','ended','short','open'];
  for(const task of tasks){h.task(task);link(h,task,2);}
  const saved=tasks.map(task=>{const file=path.join(h.root,h.api.recordPath(task));return [file,fs.readFileSync(file,'utf8')];});
  assert.equal(give(h).code,0);for(const [file,text] of saved)fs.writeFileSync(file,text);
  assert.equal(h.run('assignment-close','--spec',h.put('form.json',{requestId:'closed',question:'closed-q',state:'closed-unanswered',reason:'not needed',at:at(6)})).code,0);
  assert.equal(h.api.recordEvent({project:h.root,requestId:'ended',event:{id:'end',event:'cancelled',requestId:'ended',evidence:'message 9',at:at(6)}}).ok,true);
+ // It got another answer in the short form meanwhile: that is the newer one.
+ assert.equal(h.run('assignment-answer','--spec',h.put('form.json',{requestId:'short',question:'short-q',at:at(6),answer:'No.',answeredBy:'Gardener'})).code,0);
  const r=give(h);assert.deepEqual([r.code,r.j.status,r.j.linked?.map(l=>l.requestId)],[0,'linked-askers-completed',['open']],JSON.stringify(r.j).slice(0,300));
- assert.deepEqual(tasks.map(task=>of(h,task).answer?.text),[undefined,undefined,'Yes.']);
+ assert.deepEqual(tasks.map(task=>of(h,task).answer?.text),[undefined,undefined,undefined,'Yes.']);
 });
 
 test('below another Gardener: answer 1 that arrives after answer 2 is known as replaced',{skip:needBase},async t=>{
@@ -333,6 +335,21 @@ test('below another Gardener: answer 1 that arrives after answer 2 is known as r
  assert.doesNotMatch(JSON.stringify(two.j.apply??''),/repaint/,'nobody here acted on answer 1');
  const kept=g.files(),one=down(first);assert.deepEqual([one.code,one.j.reason,one.j.earlier_revision,one.j.next_revision],[1,'answer-replaced-before',1,undefined],JSON.stringify(one.j).slice(0,300));assert.equal(g.files(),kept);
  assert.equal(down(second,{answer_history:[first]}).j.status,'duplicate-ignored');
+});
+
+test('below another Gardener: answers in the right order leave no list of earlier ones, and a missed one is kept once',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page',{parent:{requestId:'all',link:'chat/top'}});g.ask('page','q',false);
+ const of=()=>g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard,own=of(),all=[];
+ const down=(revision,more={})=>{
+  const answer={text:'Text '+revision,decided_by:'Top Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'repaint',answered_at:at(2+revision),revision,...(revision>1?{supersedes:String(revision-1)}:{})};
+  const r=g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(20+revision),questionCard:{...own,answer,answer_history:[...all],...more}}));
+  assert.equal(r.code,0,JSON.stringify(r.j).slice(0,300));all.push(answer);
+ };
+ for(const n of [1,2,3])down(n);
+ assert.equal(of().answers_before,undefined);assert.deepEqual(of().answer_history.map(a=>a.revision),[1,2]);
+ // Answer 4 never came here: the cards of 5 and 6 both name it, and it is kept once.
+ all.push({...all[2],text:'Text 4',revision:4,supersedes:'3'});down(5);down(6,{answers_before:[all[3]]});
+ assert.deepEqual(of().answers_before.map(a=>a.revision),[4]);
 });
 
 test('way: words that were replaced are named so, and the form sent again saves nothing',{skip:needBase},async t=>{

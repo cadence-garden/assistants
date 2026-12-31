@@ -568,7 +568,7 @@ export const linkedAskers=(records,entry)=>!entry.questionCard?[]:records.flatMa
 // to: who linked later, whose question was closed or whose task ended does not get it by a repetition.
 export function lackingAskers(record,entry,askers){
  const {answer}=entry.questionCard,line=record.history.findLast(h=>['answer','answer-revision'].includes(h.kind)&&h.question===entry.id&&h.revision===answer?.revision);
- return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
+ return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!a.entry.answeredV1&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
 }
 // Who may answer this entry: `personOnly`, `put` (the person was asked and it counts), and the refusal
 // of `given`. It reads only; the proof that a card takes over is set on copies.
@@ -653,7 +653,7 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  if(!old)notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
  // Earlier answers that never came here: the card from above names them. Kept apart from the history of this
  // card, because nobody here acted on them. One that arrives late is then known as replaced.
- const before=[...(card.answers_before||[])],known=a=>[...before,...(card.answer_history||[]),current].some(b=>b&&b.revision===a.revision&&!changes(a,b));
+ const before=[...(card.answers_before||[])],known=a=>[...before,...(card.answer_history||[]),current].some(b=>b&&b.revision===a.revision&&!changes(a,b).length);
  for(const a of [incoming?.answers_before,incoming?.answer_history].flat())if(Number.isInteger(a?.revision)&&a.revision<given.revision&&!known(a))before.push(a);
  const next=old?card:{...card,answer:{...given,text:plain},answer_notes:notes,...(before.length?{answers_before:before}:{}),...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
  const deliveries=[],apply=(rec,ent,cardValue)=>{
