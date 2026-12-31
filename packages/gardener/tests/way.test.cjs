@@ -1,0 +1,158 @@
+'use strict';
+// The command `way` around its block: a real project folder, the form from a file, one JSON answer.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {spawnSync}=require('node:child_process');
+const repo=path.resolve(__dirname,'..'),bin=path.join(repo,'bin','cadence-gardener.mjs');
+let hasBase=true;try{require.resolve('@cadence-garden/assistant-base/package.json');}catch{hasBase=false;}
+const needBase=!hasBase&&process.env.CADENCE_REQUIRE_BASE!=='1'&&'Assistant Base is not installed here';
+const at=m=>`2026-01-01T00:${String(m).padStart(2,'0')}:00.000Z`;
+
+async function garden(t,additions=[]){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'way-command-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const scope=path.join(root,'node_modules','@cadence-garden');fs.mkdirSync(scope,{recursive:true});
+ fs.symlinkSync(repo,path.join(scope,'gardener'),'junction');
+ fs.symlinkSync(path.dirname(require.resolve('@cadence-garden/assistant-base/package.json')),path.join(scope,'assistant-base'),'junction');
+ const put=(name,content)=>{
+  const target=path.join(root,name),plain=typeof content==='string';
+  fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,plain?content:JSON.stringify(content));
+  return name;
+ };
+ put('package.json',{name:'garden',private:true,scripts:{gardener:'cadence-gardener'},dependencies:{'@cadence-garden/gardener':require('../package.json').version},
+  ...(additions.length?{cadence:{projectAdditions:additions.map(([name,content])=>({path:put(name,content),contexts:['request.receive'],required:true}))}}:{})});
+ const start=(args,env={})=>{const r=spawnSync(process.execPath,[bin,...args],{cwd:root,encoding:'utf8',windowsHide:true,env:{...process.env,CADENCE_UNATTENDED:'',CADENCE_EXECUTION_MODE:'',CADENCE_OUTPUT_LIMIT:'',BASH_MAX_OUTPUT_LENGTH:'',...env}});return {code:r.status,length:r.stdout.length,j:JSON.parse(r.stdout)};};
+ const run=(...args)=>start(args),way=(form,env)=>start(['way',put('form.json',form)],env);
+ const files=()=>fs.readdirSync(root,{recursive:true,withFileTypes:true}).filter(f=>f.isFile()&&!f.parentPath.includes('node_modules')&&f.name!=='form.json').map(f=>path.join(f.parentPath,f.name)).sort().map(f=>f+'\n'+fs.readFileSync(f,'utf8')).join('\n');
+ const api=await import('../lib/assignment.mjs');
+ const task=(requestId,more={})=>{
+  const ticket={requestId,correlationId:requestId,caller:'Gardener',outcome:'Write the price page',criteria:['All prices'],scope:'docs/',authority:'Write docs/price.md',returnRoute:'chat/lead',recipient:'Writer',parentAddress:'chat/lead',chainOfCommand:api.CHAIN_OF_COMMAND,...more};
+  assert.equal(api.delegateTask({project:root,ticket,now:new Date(at(0))}).ok,true);
+  assert.equal(api.confirmQueued({project:root,requestId,receiver:'Writer',assignment:'chat/writer',confirmedAt:at(0),evidence:'message 1'}).ok,true);
+ };
+ const ask=(requestId,id,red,question='May the page go out?')=>{
+  const card=api.wrapV1Question(api.readAssignment(root,requestId),{id,question,evidence:'message 2',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+  const r=api.recordEvent({project:root,requestId,event:{id,event:'blocked',requestId,evidence:'message 2',at:at(1),questionCard:{...card,...(red?{red_reason:'external'}:{})}}});
+  assert.equal(r.ok,true,JSON.stringify(r).slice(0,300));return r;
+ };
+ return {root,put,run,way,files,api,task,ask};
+}
+const REST={outcome:'Correct the price page?',criteria:['Every price is right','Tax is named'],scope:'docs/',authority:'Write docs/price.md',returnRoute:'chat/lead',parentAddress:'chat/lead'};
+const card=text=>require(path.join(path.dirname(require.resolve('@cadence-garden/assistant-base/package.json')),'hooks','ticket-channel.cjs')).check(text);
+
+test('without a form: what is open and the rules, below the limit, and no file changes',{skip:needBase},async t=>{
+ const g=await garden(t,[['docs/house.md','A rule of this garden.\n'.repeat(400)],['docs/more.md','Another rule.\n'.repeat(500)]]);
+ for(let i=0;i<30;i++)g.task('page-'+(i+10));
+ for(let i=0;i<8;i++)g.ask('page-'+(i+10),'q',false,`${i}: ${'a long question '.repeat(40)}`);
+ const before=g.files(),{code,length,j}=g.run('way');
+ assert.equal(code,0);assert.ok(length<=24000,`${length} characters`);assert.equal(g.files(),before);
+ assert.deepEqual(Object.keys(j),['ok','open','forms','rules','later']);
+ assert.equal(j.open.questions.length+j.open.left_out.questions,8);assert.equal(j.open.tasks.length+j.open.left_out.tasks,30);
+ const conduct=g.run('conduct','--contexts','request.receive').j,name=r=>r.path;
+ for(const r of conduct.resources)assert.ok(j.rules.resources.some(x=>x.path===r.path)||j.later.read_files.some(x=>x.startsWith(r.path)),name(r));
+ assert.ok(j.rules.resources.some(r=>r.path.endsWith('core.md')));
+ assert.match(j.later.by_need[0],/conduct --text <name>/,'the commands for later belong to conduct');assert.doesNotMatch(j.later.by_need.join(),/ way /);
+});
+
+test('--open leaves out the rules; a wrong call is an error; the command is in the list',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');
+ const {code,j}=g.run('way','--open');
+ assert.equal(code,0);assert.deepEqual(Object.keys(j),['ok','open','forms']);assert.deepEqual(j.open.tasks.map(x=>x.requestId),['page']);
+ for(const args of [['way','a.json','b.json'],['way','form.json','--open'],['way','form.txt'],['way','missing.json']]){const r=g.run(...args);assert.deepEqual([r.code,r.j.ok],[1,false],args.join(' '));}
+ assert.match(g.run('nonsense').j.error,/usage-guard, way;/);
+ assert.ok((await import('../lib/registry.mjs')).CORE_COMMANDS.includes('way'));
+});
+
+test('a task in two calls: the text is a card that loads the role, and the same form writes nothing',{skip:needBase},async t=>{
+ const g=await garden(t),before=g.files();
+ const first=g.way({kind:'hand-on',recipient:'Interpreter',operation:'request.interpret'});
+ assert.equal(first.code,0,JSON.stringify(first.j).slice(0,300));assert.ok(first.j.rules.resources.length);assert.equal(first.j.remark,undefined);assert.equal(g.files(),before);
+ const unfinished=g.way(first.j.form);
+ assert.equal(unfinished.code,1);assert.deepEqual(unfinished.j.faults.map(f=>f.field).sort(),Object.keys(REST).sort());assert.equal(g.files(),before);
+ const form={...first.j.form,...REST},done=g.way(form);
+ assert.equal(done.code,0,JSON.stringify(done.j.faults));assert.equal(done.j.saved.length,1);assert.equal(done.j.send.to,'Interpreter');
+ const lines=done.j.send.text.split('\n');
+ assert.equal(lines[0],'Cadence delegate: role=Interpreter parent=chat/lead operation=request.interpret');
+ assert.match(lines[1],/role interpreter --operation request\.interpret/);assert.match(lines[2],/^Limit: /);
+ assert.deepEqual(card(done.j.send.text),{ok:true,kind:'request card',replyRequired:true});
+ const saved=g.files(),again=g.way(form);
+ assert.deepEqual([again.j.saved,again.j.send],[[],done.j.send]);assert.equal(g.files(),saved);
+ assert.match(done.j.next,/delegate-confirm/);
+});
+
+test('an unknown recipient gets a remark; a document needs one owner; test mode saves nothing',{skip:needBase},async t=>{
+ const g=await garden(t);
+ const anna=g.way({kind:'hand-on',recipient:'Anna'});assert.equal(anna.code,0);assert.match(anna.j.remark,/No installed role/);
+ g.put('docs/one.md','---\nowner: Anna\n---\n# One\n');g.put('docs/two.md','---\nowners: [Anna, Ben]\n---\n# Two\n');
+ const two=g.way({kind:'hand-on',document:'docs/two.md'});assert.equal(two.code,1);assert.deepEqual([two.j.faults[0].field,two.j.faults[0].found],['document',['Anna','Ben']]);
+ const one=g.way({kind:'hand-on',document:'docs/one.md'});assert.match(one.j.next,/Anna/);
+ const before=g.files(),form={...one.j.form,...REST};
+ const tried=g.way(form,{CADENCE_EXECUTION_MODE:'test',CADENCE_TEST_RUN:'run-1'});
+ assert.deepEqual(tried.j.saved,[]);assert.equal(tried.j.send,undefined);assert.equal(g.files(),before);
+ assert.equal(g.way(form).j.send.to,'Anna');
+});
+
+test('an answer for the person only: first the record of the question, then their words',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',true);
+ const open=()=>g.run('way','--open').j,form={...open().forms.answer,words:'Yes, today. ',reading:'It goes out today.',how_to_undo:null};
+ assert.deepEqual([form.requestId,form.question],['page','q'],'the only open question is filled in');
+ const before=g.files(),early=g.way(form);
+ assert.equal(early.code,1);assert.equal(early.j.faults[0].field,'question');assert.match(early.j.faults[0].expected,/assignment-escalate/);assert.equal(g.files(),before);
+ assert.equal(g.run('assignment-escalate','--spec',g.put('ask.json',{requestId:'page',question:'q',askedInChat:'May it?',at:at(2)})).j.ok,true);
+ assert.equal(open().open.questions[0].put_to_person,true);
+ g.put('.cadence/publisher/bindings/tracker.json','{}');
+ assert.equal(open().open.questions[0].put_to_person,false,'with a Publisher only its receipt counts');assert.equal(g.way(form).code,1);
+ fs.rmSync(path.join(g.root,'.cadence/publisher'),{recursive:true});
+ const done=g.way(form);assert.equal(done.code,0,JSON.stringify(done.j));
+ assert.ok(done.j.send.text.includes('\nYes, today. \n'));assert.equal(card(done.j.send.text).ok,true);assert.deepEqual(open().open.questions,[]);
+});
+
+test('a question that the check of a result asked is shown too, until it is answered',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');
+ const spec=g.put('check.json',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
+  questionCard:{question:'Shall this be merged?',red_reason:'merge',options:[{option:'Yes',consequence:'It is on the site'},{option:'No',consequence:'It waits'}],recommendation:{answer:'Yes',reason:'The checks pass',reversible:true}}});
+ assert.equal(g.run('accept-result','--spec',spec).j.status,'blocked-decision');
+ const shown=()=>g.run('way','--open').j,first=shown(),[q]=first.open.questions;
+ assert.deepEqual([first.open.questions.length,q.requestId,q.words,q.person_only,q.put_to_person,q.answer_with],[1,'page','Shall this be merged?',true,false,'accept-answer, revision r1']);
+ assert.notEqual(first.forms.answer.question,q.question,'the form of way is not for this question');
+ const wrong=g.way({kind:'answer',requestId:'page',question:q.question,words:'Yes.',reading:'Merge it.',how_to_undo:null});
+ assert.equal(wrong.code,1);assert.match(wrong.j.faults[0].expected,/accept-answer \(revision r1\)/);
+ const send=more=>g.run('accept-answer','--spec',g.put('answer.json',{requestId:'page',revision:'r1',at:at(3),...more}));
+ const answer={text:'Yes.',reading:'Merge it.',decided_by:'the person',level:'red',basis:'asked',authority_source:'the person',reversible:true,how_to_undo:'Revert it',answered_at:at(3),revision:1};
+ const early=send({answer});assert.equal(early.j.status,'refused');assert.equal(JSON.stringify(shown().open.questions),JSON.stringify([q]));
+ assert.equal(send({askedInChat:'May it be merged?',at:at(2)}).j.status,'asked-in-chat');assert.equal(shown().open.questions[0].put_to_person,true);
+ assert.equal(send({answer}).j.status,'resumed');assert.deepEqual(shown().open.questions,[]);
+});
+
+test('the save itself refuses an answer to a question of the check without the person',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');const {verifyResult}=await import('../lib/acceptance.mjs');
+ assert.equal(verifyResult({project:g.root,requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
+  questionCard:{question:'Shall this be merged?',red_reason:'merge',options:[{option:'Yes',consequence:'On the site'},{option:'No',consequence:'It waits'}],recommendation:{answer:'Yes',reason:'The checks pass',reversible:true}}}).status,'blocked-decision');
+ const before=g.files(),record=g.api.readAssignment(g.root,'page');
+ record.dispositions[0].questionCard.answer={text:'Yes.',decided_by:'Gardener',level:'red',answered_at:at(3),revision:1};
+ assert.throws(()=>g.api.saveAssignment(g.root,record),{code:'PERSON_NOT_ASKED'});assert.equal(g.files(),before);
+});
+
+test('an answer in the plain form is not replaced silently, and a linked asker gets the answer too',{skip:needBase},async t=>{
+ const g=await garden(t);for(const id of ['a','b','c'])g.task(id);
+ g.ask('a','q',false,'With tax?');
+ assert.equal(g.api.relayAnswer({project:g.root,requestId:'a',question:'q',answer:'Yes.',answeredBy:'Gardener',at:at(2)}).ok,true);
+ const form={kind:'answer',requestId:'a',question:'q',words:'No.',reading:'Without tax.',how_to_undo:'a newer answer'},kept=g.way(form);
+ assert.deepEqual([kept.code,kept.j.faults[0].field,kept.j.faults[0].found,kept.j.form.replaces],[1,'replaces','Yes.',0]);
+ assert.equal(g.way(kept.j.form).code,0);
+ const c=g.api.wrapV1Question(g.api.readAssignment(g.root,'b'),{id:'q',question:'Which font?',evidence:'m',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+ for(const id of ['b','c'])assert.equal(g.api.recordEvent({project:g.root,requestId:id,event:{id:'q',event:'blocked',requestId:id,evidence:'m',at:at(3),questionCard:{...c,request_id:id+'/q',correlation_id:id}}}).ok,true);
+ assert.deepEqual(g.run('way','--open').j.open.questions.find(q=>q.requestId==='c').answer_there,{requestId:'b',question:'q'});
+ assert.equal(g.way({...form,requestId:'c'}).j.faults[0].field,'question');
+ const both=g.way({...form,requestId:'b'});
+ assert.equal(both.code,0,JSON.stringify(both.j));assert.equal(both.j.send_also.length,1);assert.match(both.j.send_also[0].text,/Request ID: c\n/);
+ assert.deepEqual(g.way({...form,requestId:'b'}).j.send_also,both.j.send_also);
+});
+
+test('parked works in the morning after, and an answered question leaves the list',{skip:needBase},async t=>{
+ const g=await garden(t);
+ assert.equal(g.run('park','Shall the shop close?','--unattended','--run-id','night-1').code,0);
+ const {j}=g.run('parked');assert.equal(j.count,1);
+ assert.deepEqual(g.run('way','--open').j.open.own,[{id:j.parked[0].key,question:'Shall the shop close?',from:'parked'}]);
+ assert.equal(g.run('parked','--answered',j.parked[0].key).code,0);
+ assert.equal(g.run('parked').j.count,0);assert.deepEqual(g.run('way','--open').j.open.own,[]);
+ assert.equal(g.run('parked','--unattended','--run-id','night-1').j.count,1);
+});

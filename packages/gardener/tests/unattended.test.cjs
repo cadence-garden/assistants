@@ -35,11 +35,11 @@ test('park records a question once and the report lists it; nothing asks', async
   assert.deepStrictEqual(report.parked.map(p => p.item), [null, '#12']);
 });
 
-test('park refuses outside an unattended run and returns an incomplete question unexecuted', async () => {
+test('park refuses outside an unattended run, parked does not, and park returns an incomplete question unexecuted', async () => {
   const {unattendedState, park, parkedReport} = await load();
   const root = garden();
   assert.strictEqual(park(root, {active: false}, {question: 'x'}).status, 'not-unattended');
-  assert.strictEqual(parkedReport(root, {active: false}).status, 'not-unattended');
+  assert.deepStrictEqual(parkedReport(root, {active: false}), {ok: true, count: 0, parked: [], writes: []});
   const state = unattendedState({flag: true, runId: 'night-2', env: {}});
   assert.deepStrictEqual(park(root, state, {}).missing, ['question']);
   assert.strictEqual(park(root, state, {question: 'x', options: [1]}).status, 'returned-unexecuted');
@@ -52,4 +52,29 @@ test('park keeps an optional reason with the question', async () => {
   const state = unattendedState({flag: true, runId: 'why-1'});
   assert.strictEqual(park(root, state, {question: 'Which board?', why: ' only the owner knows '}).entry.why, 'only the owner knows');
   assert.strictEqual('why' in park(root, state, {question: 'Other?'}).entry, false);
+});
+
+test('outside of a run parked shows what is open in every run, and a question can be marked as answered', async () => {
+  const {unattendedState, park, parkedReport, answerParked} = await load();
+  const root = garden(), day = {active: false}, run = id => unattendedState({flag: true, runId: id, env: {}});
+  const file = id => path.join(root, '.cadence', 'runs', id, 'parked.jsonl');
+  const b = park(root, run('night-2'), {question: 'Second?', at: '2026-12-15T03:00:00Z'}).entry;
+  const a = park(root, run('night-1'), {question: 'First?', at: '2026-12-14T03:00:00Z'}).entry;
+  park(root, run('night-2'), {question: 'First?', at: '2026-12-15T04:00:00Z'});
+  const open = options => parkedReport(root, day, options).parked.map(p => [p.runId, p.question]);
+  assert.deepStrictEqual(open(), [['night-1', 'First?'], ['night-2', 'Second?'], ['night-2', 'First?']]);
+  assert.deepStrictEqual(open({runId: 'night-1'}), [['night-1', 'First?']]);
+  const before = fs.readFileSync(file('night-2'), 'utf8');
+  assert.strictEqual(answerParked(root, run('night-2'), a.key).status, 'unattended');
+  assert.deepStrictEqual(answerParked(root, day, 'nothing').open, [a.key, b.key, a.key]);
+  assert.strictEqual(answerParked(root, day, true).status, 'returned-unexecuted');
+  assert.strictEqual(fs.readFileSync(file('night-2'), 'utf8'), before, 'a refusal writes nothing');
+  assert.strictEqual(answerParked(root, day, a.key).writes.length, 2);
+  assert.ok(fs.readFileSync(file('night-2'), 'utf8').startsWith(before), 'a line is only added');
+  assert.deepStrictEqual(open(), [['night-2', 'Second?']]);
+  assert.strictEqual(answerParked(root, day, a.key).status, 'no-open-question');
+  // Inside the run the report still has every question; the answered one says so.
+  assert.deepStrictEqual(parkedReport(root, run('night-2')).parked.map(p => [p.question, p.answered]), [['Second?', undefined], ['First?', true]]);
+  fs.appendFileSync(file('night-1'), '{"torn');
+  assert.deepStrictEqual([parkedReport(root, day).unreadable, open()], [['.cadence/runs/night-1/parked.jsonl'], [['night-2', 'Second?']]]);
 });

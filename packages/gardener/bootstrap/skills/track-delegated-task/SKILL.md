@@ -143,7 +143,8 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   a `red_reason` card in the chat, then record it with `assignment-escalate` and
   `askedInChat` (the words you used) and `at`. Answer with `cardAnswer` only:
   `text` the person's words unchanged, `reading` how you understand them,
-  `decided_by` "the person", `level` red, `answered_at` after the question.
+  `decided_by` "the person", `level` red, `answered_at` after the question. `way` with the
+  form `answer` fills this in.
 - When an escalated card closes (answered, or `assignment-close` as
   `returned-unexecuted`, `closed-unanswered` or `declined`), `assignment-clear`
   returns the Publisher clear request, or lowers the mark to the highest open

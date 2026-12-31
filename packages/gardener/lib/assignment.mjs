@@ -32,7 +32,7 @@ const BASE='.local/gardener/assignments';
 const ID=/^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,159}$/;
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex').slice(0,24);
 const text=v=>typeof v==='string'&&v.trim().length>0;
-const recordPath=requestId=>`${BASE}/${digest(requestId)}.json`;
+export const recordPath=requestId=>`${BASE}/${digest(requestId)}.json`;
 
 // Intent fields v2 (Communication Ticket): camelCase key -> the
 // cards/intent-card.md field it carries. authorityEnvelope, notGranted and
@@ -257,10 +257,11 @@ function answerWithoutPerson(root,record){
  }
  return null;
 }
-const comparable=ticket=>JSON.stringify(Object.keys(ticket).sort().map(k=>[k,ticket[k]]));
+// The same ticket gives the same text, whatever the order of its fields.
+export const comparable=ticket=>JSON.stringify(Object.keys(ticket).sort().map(k=>[k,ticket[k]]));
 
 // The ticket to deliver: the sender's ticket plus the attached owner preferences.
-const delivered=record=>record.preferences?{...record.ticket,preferences:record.preferences}:record.ticket;
+export const delivered=record=>record.preferences?{...record.ticket,preferences:record.preferences}:record.ticket;
 
 // Prepare the handoff. Retry looks the request ID up first and never queues a
 // duplicate: a confirmed record is returned as is; a pending one is resent unchanged.
@@ -309,8 +310,7 @@ export function delegateTask({project,ticket,parent,routingJudgment,testMode,now
  if(!record.trace)return mismatch;
  record.attempts[0].delegation=record.trace.binding;
  const file=saveAssignment(root,record);
- const marker=delegateMarker(typeof ticket.recipient==='string'?ticket.recipient:record.recipient?.id,ticket.parentAddress||ticket.caller);
- return {ok:true,status:'pending-confirmation',trace:record.trace,retry:false,requestId:ticket.requestId,ticket:delivered(record),delegateMarker:marker,recipient:record.recipient,recipientSource:record.recipientSource,callbacks:record.callbacks,transport:record.transport,wake:false,record:file,responsibility:'sender',writes:[file],
+ return {ok:true,status:'pending-confirmation',trace:record.trace,retry:false,requestId:ticket.requestId,ticket:delivered(record),delegateMarker:recordMarker(record),recipient:record.recipient,recipientSource:record.recipientSource,callbacks:record.callbacks,transport:record.transport,wake:false,record:file,responsibility:'sender',writes:[file],
   next:'Deliver this ticket through the bound transport for ordinary queue processing (no wake-up); a new delegate session\'s first prompt starts with delegateMarker as its own first line. The handoff counts only after the receiver confirms queue placement for this request ID.'};
 }
 
@@ -340,6 +340,13 @@ export function confirmQueued({project,requestId,receiver,assignment,confirmedAt
 // recorded history (queue confirmation, then observed events and relayed answers),
 // so a new context rebuilds it from the ticket history alone. Nothing polls.
 const TERMINAL=new Set(['cancelled']);
+// A result is newer than the disposition by its revision; without one, by its time.
+const newerResult=(disposition,ready,state,last)=>Boolean(disposition)&&(ready?ready.revision!==disposition.revision:state==='result-ready'&&!(Date.parse(disposition.at)>=Date.parse(last.at)));
+// A delivered result that nobody has checked yet.
+export function resultWaits(record){
+ const {state,closed,lastEvent,resultReady}=assignmentState(record),disposition=(record.dispositions||[]).at(-1);
+ return !closed&&state==='result-ready'&&(!disposition||newerResult(disposition,resultReady,state,lastEvent));
+}
 export function assignmentState(record){
  const history=Array.isArray(record?.history)?record.history:[];
  const ready=history.findLast(e=>e.event==='result-ready'&&text(e.revision));
@@ -358,8 +365,7 @@ export function assignmentState(record){
  const disposition=(record?.dispositions||[]).at(-1)||null;
  const reopened=Boolean(disposition&&(record?.revisionRequests||[]).some(r=>r.afterRevision===disposition.revision));
  const accepted=disposition?.decision==='accepted'&&!reopened,closed=TERMINAL.has(state)||accepted;
- // A result is newer than the disposition by its revision; without one, by its time.
- const newer=Boolean(disposition)&&(ready?ready.revision!==disposition.revision:state==='result-ready'&&!(Date.parse(disposition.at)>=Date.parse(last.at)));
+ const newer=newerResult(disposition,ready,state,last);
  const decided=state==='result-ready'&&disposition&&!reopened&&!newer;
  // An agreed checkpoint stays outstanding until an event is observed at or after its time.
  const checkpoint=record?.ticket?.checkpoint||null,finished=closed||state==='result-ready';
@@ -479,20 +485,43 @@ const PERSON='the person';
 // What an answer from the chat lacks to be the person's own answer to what was asked.
 const personAnswerGaps=(given,asked)=>[[given?.decided_by===PERSON,'decided_by: "the person"'],[given?.level==='red','level: "red"'],[text(given?.text),'text: the words of the person'],[text(given?.reading),'reading: how you understand them'],
  [Date.parse(given?.answered_at)>=Date.parse(asked.at),`answered_at: not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
-function needsPerson(root,cards,ids,{given}={}){
+// `by`: the command that records what was asked; `field`: where it takes the answer.
+export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field='cardAnswer'}={}){
  for(const red of cards.filter(c=>c?.red_reason&&!wentToPerson(c))){
   const other=red.request_id&&ids.request_id&&red.request_id!==ids.request_id?` It is the linked card ${red.request_id}.`:'';
   const refuse=detail=>({ok:false,status:'refused',reason:'red-item-needs-human-escalation',detail:detail+other,...ids,changed:false,writes:[]});
   const asked=askedInChat(red);
   if(publisherThere(root)!=='no')return refuse(`A card carrying red_reason (${red.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt.`);
   if(!given)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: put it to the person, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
-  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: ask the person in the chat, then record the words with assignment-escalate (askedInChat, at), then send the answer.`);
+  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
   const wrong=personAnswerGaps(given,asked);
-  if(wrong.length)return refuse(`The person's answer from the chat needs in cardAnswer: ${wrong.join('; ')}.`);
+  if(wrong.length)return refuse(`The person's answer from the chat needs in ${field}: ${wrong.join('; ')}.`);
  }
  return null;
 }
-const askedInChat=card=>text(card?.asked_in_chat?.words)&&!Number.isNaN(Date.parse(card.asked_in_chat.at))?card.asked_in_chat:null;
+export const askedInChat=card=>text(card?.asked_in_chat?.words)&&!Number.isNaN(Date.parse(card.asked_in_chat.at))?card.asked_in_chat:null;
+// Puts the question as it was asked in the chat on the card, in memory only. Null where this way is
+// closed: the card is not for the person alone, or a Publisher is there or may be.
+export function askInChat(root,card,words,at){
+ if(!card.red_reason||publisherThere(root)!=='no')return null;
+ const missing=[['askedInChat',text(words)],['at',text(at)&&!Number.isNaN(Date.parse(at))]].filter(([,ok])=>!ok).map(([k])=>k);
+ if(missing.length)return {missing};
+ card.asked_in_chat={words,at};
+ return {asked:card.asked_in_chat};
+}
+// Every asker that the answer to this entry reaches too. `records`: the ledger.
+export const linkedAskers=(records,entry)=>!entry.questionCard?[]:records.flatMap(record=>(record.history||[]).filter(h=>h.linkedTo?.request_id===entry.questionCard.request_id&&h.holder===entry.holder).map(h=>({requestId:record.requestId,record,entry:h})));
+// Who may answer this entry: `personOnly`, `put` (the person was asked and it counts), and the refusal
+// of `given`. It reads only; the proof that a card takes over is set on copies.
+export function personCheck(root,records,record,entry,given){
+ const main=(entry.linkedTo&&records.find(r=>r.requestId===entry.linkedTo.requestId)?.history?.find(h=>h.id===entry.linkedTo.eventId))||entry;
+ const copies=cardsOf(records,main.questionCard?.request_id),reason=copies.find(c=>c.red_reason)?.red_reason;
+ const cards=structuredClone([main.questionCard,...linkedAskers(records,main).map(l=>l.entry.questionCard)].filter(Boolean));
+ if(cards[0]&&!cards[0].red_reason&&reason)cards[0].red_reason=reason;
+ for(const c of cards)takeOverProof(c,[...cards,...copies]);
+ const refusal=needsPerson(root,cards,{requestId:record.requestId,request_id:entry.questionCard?.request_id},{given}),red=cards.filter(c=>c.red_reason);
+ return {personOnly:red.length>0,put:red.length>0&&!refusal&&red.every(c=>wentToPerson(c)||askedInChat(c)),refusal};
+}
 const linkedCard=(root,entry)=>entry?.linkedTo?readAssignment(root,entry.linkedTo.requestId)?.history?.find(h=>h.id===entry.linkedTo.eventId)?.questionCard:undefined;
 
 // Relay an answer back to the same owner that asked. A v1 answer is plain text
@@ -537,7 +566,7 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  if(!card.red_reason&&incoming?.red_reason)card.red_reason=incoming.red_reason;
  if(record.parent&&hasReceipt(incoming)&&(!card.human_escalation||card.red_reason&&!wentToPerson(card)))card.human_escalation=incoming.human_escalation;
  if(record.parent&&!card.asked_in_chat&&askedInChat(incoming))card.asked_in_chat=incoming.asked_in_chat;
- const skipped=new Set(),saved=ledger(root,skipped),copies=cardsOf(saved,card.request_id),askers=saved.flatMap(other=>(other.history||[]).filter(h=>h.linkedTo?.request_id===card.request_id&&h.holder===entry.holder).map(h=>{const rec=load(other.requestId);return {rec,ent:rec.history.find(x=>x.id===h.id)};}));
+ const skipped=new Set(),saved=ledger(root,skipped),copies=cardsOf(saved,card.request_id),askers=linkedAskers(saved,entry).map(l=>{const rec=load(l.requestId);return {rec,ent:rec.history.find(x=>x.id===l.entry.id)};});
  const reason=copies.find(c=>c.red_reason)?.red_reason;if(!card.red_reason&&reason)card.red_reason=reason;
  const cards=[card,...askers.map(a=>a.ent.questionCard)];
  for(const c of cards)takeOverProof(c,[...cards,...copies]);
@@ -652,7 +681,16 @@ const cardSummary=entry=>entry.questionCard?{request_id:entry.questionCard.reque
 // A card is also closed by an explicit closure (: returned unexecuted, closed
 // unanswered, or a yellow card the person declined).
 const cardClosed=card=>Boolean(card?.closure)||Boolean(card?.answer)&&!(card.human_escalation&&Date.parse(card.answer.answered_at)<Date.parse(card.human_escalation.raised_at));
-const answerTarget=(record,entry)=>entry?.hop==='area'&&text(entry.sender)?entry.sender:record.confirmation.receiver;
+export const answerTarget=(record,entry)=>entry?.hop==='area'&&text(entry.sender)?entry.sender:record.confirmation.receiver;
+// The questions of a job that still wait for an answer.
+export function openQuestionsOf(record){
+ const state=assignmentState(record);
+ return state.closed?[]:record.history.filter(h=>h.event==='blocked'&&(h.questionCard?!h.answeredV1&&!cardClosed(h.questionCard):state.openQuestion?.eventId===h.id));
+}
+// The questions that the check of a result asked and that still hold it.
+export function acceptanceQuestionsOf(record){
+ return assignmentState(record).closed?[]:(record.dispositions||[]).filter(d=>d.questionCard&&d.held&&d.cardOutcome==='open'&&!d.questionCard.answer);
+}
 const sameBasis=(a,b)=>{const norm=list=>JSON.stringify((list||[]).map(s=>[s.source,s.state,s.finding]).sort());return norm(a)===norm(b);};
 // Areas a holding Gardener owns: the assignment scope it delegated and its registered children.
 function ownedAreas(root,record){
@@ -804,10 +842,9 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
  // Without a Publisher no mark and no receipt can exist: the card records what was asked in the chat.
  const inChat=level==='red'&&(bindings?.attention_mark??null)===null&&publisherThere(root)==='no';
- if(words!==undefined&&inChat&&card.red_reason){
-  const wrong=[['askedInChat',text(words)],['at',text(at)&&!Number.isNaN(Date.parse(at))]].filter(([,ok])=>!ok).map(([k])=>k);
-  if(wrong.length)return {ok:false,status:'returned-unexecuted',missing:wrong,changed:false,writes:[]};
-  card.asked_in_chat={words,at};
+ const put=words!==undefined&&inChat?askInChat(root,card,words,at):null;
+ if(put){
+  if(put.missing)return {ok:false,status:'returned-unexecuted',missing:put.missing,changed:false,writes:[]};
   const file=saveAssignment(root,record);
   return {ok:true,status:'asked-in-chat',asked_in_chat:card.asked_in_chat,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; record the answer with assignment-answer and cardAnswer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};
  }
@@ -998,6 +1035,8 @@ export function trackedState({project,requestId}){
 // The first line of every delegate brief: the delegate-ask guard reads it from the session's
 // first prompt (Assistant Base hooks/parent-channel.cjs).
 export const delegateMarker=(role,parent)=>`Cadence delegate: role=${String(role||'delegate').replace(/\s+/g,'-')} parent=${String(parent||'gardener').replace(/\s+/g,'-')}`;
+// The same line for a saved assignment.
+export const recordMarker=({ticket,recipient})=>delegateMarker(typeof ticket.recipient==='string'?ticket.recipient:recipient?.id,ticket.parentAddress||ticket.caller);
 export const BREACH_REASON='chain-of-command';
 // A delegate whose questions the handoff already answered twice in one run is replaced.
 export const HANDOFF_REASON='handoff-not-read';

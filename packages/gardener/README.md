@@ -149,6 +149,14 @@ texts change in between, the next command says so and names the command to start
 `CADENCE_OUTPUT_LIMIT` lowers the limit for a host that shows less (6,000 at the least); a lower
 `BASH_MAX_OUTPUT_LENGTH` is followed. A program that reads an answer adds `--full` and gets it whole.
 
+`way` joins the usual steps of a request. Without a form it prints what is open (questions to you,
+questions of helpers, tasks), the rules for a request and two forms, and changes nothing;
+`way --open` leaves out the rules. A question that the check of a result asked is in the list too; it names
+`accept-answer`, which takes its answer. `way` does not look for updates: `conduct` does that once a day, or `updates` alone,
+so run one of them at the start of a day's work. `way <form.json>` hands a task to a helper in two calls, or saves
+your answer to a helper's question in your own words, and returns the text to send. A form with a
+mistake saves nothing: the answer names every fault and gives the form back with the good values.
+
 A role may name the only roles that call it (`callers` in its catalog entry). `role`,
 `interface`, `delegate-context` and `delegate-task` then refuse any other caller and name the
 role to hand the work to. The caller passes `--caller <role>`, which is accepted as declared,
@@ -183,7 +191,8 @@ run the Gardener never asks you anything and never waits for an answer:
 
 Each parked question goes to `.cadence/runs/<run-id>/parked.jsonl` and the run goes on with
 the work that does not depend on it. `npx cadence-gardener parked --unattended --run-id <id>`
-is the end-of-run report.
+is the end-of-run report. Without `--unattended`, `parked` lists what is still open from all runs,
+and `parked --answered <key>` marks a question as answered.
 
 ## Test-mode runs
 

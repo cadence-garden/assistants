@@ -121,7 +121,8 @@ reference and distinguish target items from source evidence.
   run report instead of asking; go on with the work that does not depend on it and end the run
   with `npm run gardener -- parked`. In an unattended run every other question is parked the same
   way, with `npm run gardener -- park "<question>" --item <ref> --why <reason>`, and nothing
-  asks or waits. A `route` answer that carries an `unattended` block means the run is unattended.
+  asks or waits. Later, with the person there, `parked` lists what is still open from every run;
+  after their answer run `parked --answered <key>`. A `route` answer that carries an `unattended` block means the run is unattended.
 - `planned` or `none`: report the gap; do not execute a planned or invented workflow.
 
 For `run_by: assistant`, run `npm run gardener -- role <owning-role-id> --skill <selected-skill-id>`

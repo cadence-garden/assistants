@@ -37,7 +37,8 @@ async function fixture(t){
   answer:{revision:1,decided_by:'owner',basis:'Retain read-only review',authority_source:'caller',
    reversible:true,how_to_undo:'Stop review',level:'red',answered_at:'2026-01-01T00:04:00Z'}});
  const reopen=()=>requestRevision({project,requestId,requestedBy:'caller',reason:'Review an updated document',at:'2026-01-02T00:00:00Z'});
- return {event,accept,snapshot,state,ask,answer,reopen};
+ const reply=more=>answerAcceptanceQuestion({project,requestId,revision:'r1',at:'2026-01-01T00:09:00Z',...more});
+ return {project,event,accept,snapshot,state,ask,answer,reopen,reply};
 }
 
 test('a late delivery under a new event ID cannot repin a superseded result',{skip:needBase},async t=>{
@@ -152,4 +153,42 @@ test('a new pinned result is required after a pinned miss, while old event repla
  assert.equal(state().resultReady.revision,'r2');
  assert.equal(accept().status,'revision-mismatch');
  assert.equal(accept([pass],{revision:'r2'}).status,'accepted');
+});
+
+const said={text:'Keep it. ',reading:'The scope stays.',decided_by:'the person',level:'red',basis:'asked in the chat',authority_source:'the person',reversible:true,how_to_undo:'a newer answer',answered_at:'2026-01-01T00:04:00Z',revision:1};
+const asked={askedInChat:'May the scope stay?',at:'2026-01-01T00:03:00Z'};
+
+test('without a Publisher the person answers an acceptance question after it was put to them in the chat',{skip:needBase},async t=>{
+ const {accept,ask,answer,reply,snapshot}=await fixture(t);
+ ask();
+ const before=snapshot(),refused=(more,why)=>{const r=reply(more);assert.equal(r.ok,false,JSON.stringify(r));if(why)assert.match(JSON.stringify(r),why);assert.equal(snapshot(),before,'nothing is written');};
+ refused({answer:said},/accept-answer \(askedInChat, at\)/);
+ refused({...asked,askedInChat:' '},/askedInChat/);
+ refused({...asked,at:'later'},/"at"/);
+ refused({...asked,answer:said},/on its own/);
+ assert.equal(reply(asked).status,'asked-in-chat');
+ const recorded=snapshot();
+ for(const [more,why] of [[{decided_by:'Gardener'},/decided_by/],[{level:'green'},/level/],[{text:undefined},/text/],[{reading:' '},/reading/],[{answered_at:'2026-01-01T00:02:00Z'},/answered_at/]]){
+  const r=reply({answer:{...said,...more}});assert.equal(r.status,'refused');assert.match(r.detail,why);assert.equal(r.resume,null);
+ }
+ assert.equal(answer().status,'refused','the answer of somebody else');
+ assert.equal(snapshot(),recorded);
+ const r=reply({answer:said});
+ assert.equal(r.status,'resumed',JSON.stringify(r));assert.deepEqual([r.answer.text,r.answer.reading],['Keep it. ','The scope stays.']);
+ assert.equal(accept().status,'accepted');
+});
+
+for(const there of ['a Publisher','a file in place of the folder'])test(`${there} keeps the way through the chat closed for an acceptance question`,{skip:needBase},async t=>{
+ const {project,ask,answer,reply,snapshot}=await fixture(t);
+ ask();
+ const folder=path.join(project,'.cadence','publisher','bindings');
+ fs.mkdirSync(path.dirname(folder),{recursive:true});
+ const open=snapshot();
+ if(there==='a Publisher'){assert.equal(reply(asked).ok,true);fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'tracker.json'),'{}');}
+ else fs.writeFileSync(folder,'');
+ const before=snapshot();
+ assert.equal(reply(asked).status,'refused');
+ assert.equal(reply({answer:said}).status,'refused');
+ assert.equal(snapshot(),before);assert.equal(before===open,there!=='a Publisher');
+ assert.equal(answer('receipt').status,'resumed');
 });

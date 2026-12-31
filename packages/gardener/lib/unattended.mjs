@@ -23,12 +23,25 @@ export function unattendedState({flag,runId,env=process.env,now=new Date()}={}){
  if(!RUN_ID.test(id))throw Error('The run ID may hold only letters, digits, dot, dash and underscore (at most 64).');
  return {active:true,source:flag===true?'flag':'env',runId:id,report:reportPath(id),rule:UNATTENDED_RULE};
 }
-export const reportPath=runId=>'.cadence/runs/'+runId+'/parked.jsonl';
+const RUNS='.cadence/runs';
+export const reportPath=runId=>RUNS+'/'+runId+'/parked.jsonl';
 
 function readParked(root,runId){
  const file=readPath(root,reportPath(runId));
  if(!stat(file))return [];
- return fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line));
+ // An answer is a line of its own, `{key, answered: true}`, below the question.
+ const lines=fs.readFileSync(file,'utf8').split('\n').filter(line=>line.trim()).map(line=>JSON.parse(line)),answered=new Set(lines.filter(e=>e.answered===true).map(e=>e.key));
+ return lines.filter(e=>e.answered!==true).map(e=>answered.has(e.key)?{...e,answered:true}:e);
+}
+
+// The questions of every run, or of one, that nobody has answered yet, oldest first. A report that
+// cannot be read is named in `unreadable`.
+export function openParked(root,only){
+ const base=readPath(root,RUNS),open=[],unreadable=[];
+ const runs=stat(base)?.isDirectory()?fs.readdirSync(base).filter(id=>RUN_ID.test(id)&&(only===undefined||id===only)).sort():[];
+ for(const runId of runs)try{open.push(...readParked(root,runId).filter(e=>!e.answered).map(e=>({runId,...e})));}catch{unreadable.push(reportPath(runId));}
+ const time=e=>Date.parse(e.at)||0;
+ return {open:open.sort((a,b)=>time(a)-time(b)),unreadable};
 }
 
 // Records one question in the run's report. The same question for the same item is
@@ -47,9 +60,27 @@ export function park(root,state,{question,item=null,owner=null,options=[],recomm
  return {ok:true,status:'parked',asked:false,entry,report:reportPath(state.runId),writes:[reportPath(state.runId)]};
 }
 
-// The end-of-run report: every question parked in this run, oldest first.
-export function parkedReport(root,state){
- if(!state?.active)return {ok:false,status:'not-unattended',detail:'Run with --unattended or '+UNATTENDED_ENV+'=1 and the same run ID.',writes:[]};
+// The end-of-run report: every question parked in this run, oldest first. Outside of a run: the
+// questions of every run, or of the named one, that are still open.
+export function parkedReport(root,state,{runId}={}){
+ if(!state?.active){
+  const {open,unreadable}=openParked(root,runId);
+  return {ok:true,count:open.length,parked:open,...(unreadable.length?{unreadable}:{}),writes:[]};
+ }
  const parked=readParked(root,state.runId);
  return {ok:true,runId:state.runId,report:reportPath(state.runId),count:parked.length,parked,writes:[]};
+}
+
+// Marks a parked question as answered, in every run where it is still open, or in the named one.
+export function answerParked(root,state,key,{runId,at=new Date().toISOString()}={}){
+ if(state?.active)return {ok:false,status:'unattended',detail:'Nobody is present in an unattended run, so no parked question is answered in it.',writes:[]};
+ if(!text(key))return {ok:false,status:'returned-unexecuted',missing:['key'],writes:[]};
+ const {open,unreadable}=openParked(root,runId),mine=open.filter(e=>e.key===key);
+ if(!mine.length)return {ok:false,status:'no-open-question',key,open:open.map(e=>e.key),...(unreadable.length?{unreadable}:{}),writes:[]};
+ const writes=[...new Set(mine.map(e=>reportPath(e.runId)))];
+ for(const report of writes){
+  const file=output(root,report);
+  fs.appendFileSync(file,(fs.readFileSync(file,'utf8').endsWith('\n')?'':'\n')+JSON.stringify({key,answered:true,at})+'\n');
+ }
+ return {ok:true,status:'answered',key,writes};
 }

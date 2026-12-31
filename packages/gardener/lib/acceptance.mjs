@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,askedByReceipt} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,askedInChat} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 
 // The question escalation card and its ticket-check rules, from the
@@ -204,16 +204,20 @@ export function requestRevision({project,requestId,reason,requestedBy,at}){
 // The answer to an acceptance's own question card. The first answer
 // resumes the held acceptance once at checkpoint_ref; a later replacing answer goes to
 // answer_history[] and is applied through how_to_undo with no second resume. A card
-// with red_reason is answered only through human_escalation (the person). An
+// with red_reason is answered only by the person: with the Publisher's receipt in
+// human_escalation, or without a Publisher after `askedInChat` recorded the question. An
 // acceptance abandoned while its card is open (the assignment was cancelled) ends the
 // card closed unanswered and never resumes; there is no withdraw.
 const LEVELS=new Set(['green','yellow','red']);
-export function answerAcceptanceQuestion({project,requestId,revision,request_id:cardId,answer,humanEscalation,at}){
- const root=projectRoot(project),a=answer&&typeof answer==='object'?answer:{};
- const missing=[['requestId',requestId],['revision',revision],['at',at],['answer.decided_by',a.decided_by],['answer.basis',a.basis],['answer.authority_source',a.authority_source],['answer.how_to_undo',a.how_to_undo],['answer.answered_at',a.answered_at]].filter(([,v])=>!text(v)).map(([k])=>k);
- if(!LEVELS.has(a.level))missing.push('answer.level');
- if(typeof a.reversible!=='boolean')missing.push('answer.reversible');
- if(!Number.isInteger(a.revision)||a.revision<1)missing.push('answer.revision');
+export function answerAcceptanceQuestion({project,requestId,revision,request_id:cardId,answer,humanEscalation,at,askedInChat:words,questionCard:incoming}){
+ const root=projectRoot(project),a=answer&&typeof answer==='object'?answer:{},asking=words!==undefined;
+ if(asking&&answer!==undefined)return {ok:false,status:'returned-unexecuted',invalid:['askedInChat: record the question first, on its own; send the answer after it'],writes:[]};
+ const missing=[['requestId',requestId],['revision',revision],['at',at],...(asking?[]:[['answer.decided_by',a.decided_by],['answer.basis',a.basis],['answer.authority_source',a.authority_source],['answer.how_to_undo',a.how_to_undo],['answer.answered_at',a.answered_at]])].filter(([,v])=>!text(v)).map(([k])=>k);
+ if(!asking){
+  if(!LEVELS.has(a.level))missing.push('answer.level');
+  if(typeof a.reversible!=='boolean')missing.push('answer.reversible');
+  if(!Number.isInteger(a.revision)||a.revision<1)missing.push('answer.revision');
+ }
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId),d=record?.dispositions?.findLast(x=>x.revision===revision&&x.questionCard&&(!cardId||x.questionCard.request_id===cardId));
  if(!d)return {ok:false,status:'unknown-question',requestId,revision,writes:[]};
@@ -223,13 +227,25 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   d.cardOutcome='closed-unanswered';d.held=false;d.closedAt=at;const file=saveAssignment(root,record);
   return {ok:false,status:'closed-unanswered',request_id:card.request_id,detail:'The assignment was cancelled while its card was open; acceptance never resumes.',resume:null,writes:[file]};
  }
+ if(asking){
+  if(record.parent)return {ok:false,status:'not-top-gardener',request_id:card.request_id,detail:'Only the top Gardener asks the person; send the card to your caller Gardener.',writes:[]};
+  const put=askInChat(root,card,words,at);
+  if(!put)return {ok:false,status:'refused',request_id:card.request_id,detail:'The chat counts only for a card with red_reason in a project without a Publisher. With a Publisher, or when its bindings folder cannot be read, the receipt in humanEscalation is needed.',writes:[]};
+  if(put.missing)return {ok:false,status:'returned-unexecuted',missing:put.missing,writes:[]};
+  const file=saveAssignment(root,record);
+  return {ok:true,status:'asked-in-chat',asked_in_chat:put.asked,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; then send accept-answer again with answer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};
+ }
  const escalation=humanEscalation&&typeof humanEscalation==='object'?humanEscalation:card.human_escalation;
- if(card.red_reason!==undefined&&!askedByReceipt(escalation))return {ok:false,status:'refused',request_id:card.request_id,detail:`A ${card.red_reason} decision is answered only by the person through human_escalation with its Publisher receipt.`,resume:null,writes:[]};
+ // Below another Gardener the record of the chat comes down with the answered card.
+ const above=record.parent&&incoming?.request_id===card.request_id?askedInChat(incoming):null;
+ const refusal=needsPerson(root,[{...card,human_escalation:escalation,asked_in_chat:above??card.asked_in_chat}],{request_id:card.request_id},{given:a,by:'accept-answer',field:'answer'});
+ if(refusal)return {...refusal,resume:null};
  const current=card.answer;
  if(current&&a.revision===current.revision)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||a.supersedes!==current.revision))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};
  if(humanEscalation&&typeof humanEscalation==='object')card.human_escalation=humanEscalation;
- const entry={decided_by:a.decided_by,level:a.level,basis:a.basis,authority_source:a.authority_source,reversible:a.reversible,how_to_undo:a.how_to_undo,answered_at:a.answered_at,revision:a.revision,supersedes:a.supersedes??null};
+ if(above)card.asked_in_chat=above;
+ const entry={...(text(a.text)?{text:a.text}:{}),...(text(a.reading)?{reading:a.reading}:{}),decided_by:a.decided_by,level:a.level,basis:a.basis,authority_source:a.authority_source,reversible:a.reversible,how_to_undo:a.how_to_undo,answered_at:a.answered_at,revision:a.revision,supersedes:a.supersedes??null};
  if(current)(card.answer_history??=[]).push(current);
  card.answer=entry;d.cardOutcome='answered';
  const resume=d.resumed?null:{step:card.holding.blocked_step,checkpoint_ref:card.holding.checkpoint_ref,answer:entry};

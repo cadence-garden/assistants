@@ -25,6 +25,15 @@ load [coordination](references/coordination.md). Detailed workflows, telemetry a
 history are conditional, not greeting context. Existing project additions keep
 precedence until their owner explicitly migrates them to context-scoped additions.
 
+For an ordinary request `npm run gardener -- way` brings the texts of `request.receive`
+together with everything that is open: questions to the person, questions of helpers, tasks,
+and two forms. To hand on a task or to pass on an answer of the person, save the form as a JSON
+file in the project, such as `.local/way.json`, and run `way <form.json>`; it saves the step and
+returns the text, which you send yourself. As long as you still have these rules in front of you,
+`way --open` is enough. Without a form it writes nothing and does not look for updates:
+run `conduct` or `updates` for that at the first request of the day. A question with `answer_with` comes from
+the check of a result; answer it with the command named there.
+
 Rerun resolution after compaction/new context; a prior loaded-set is not current
 instruction evidence. An instruction contract does not intercept arbitrary hosts,
 grant permissions, dispatch a role or establish live compliance. Bounded delegates

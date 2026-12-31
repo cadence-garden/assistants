@@ -147,6 +147,19 @@ test('a folder without package.json, or the Gardener itself, is not a Gardener-o
   assert.strictEqual(isGardenerOnlyGarden(path.resolve(__dirname, '..')), false);
 });
 
+test('a garden stays Gardener-only when its package.json also names Assistant Base', {skip: needBase}, async () => {
+  const {prepare} = await import('../lib/prepare.mjs');
+  const {isGardenerOnlyGarden} = await import('../lib/registry.mjs');
+  const r = prepare({dest: dest(), create: true}), file = path.join(r.dest, 'package.json'), pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  linkGarden(r.dest);
+  const save = more => { fs.writeFileSync(file, JSON.stringify({...pkg, ...more})); return isGardenerOnlyGarden(r.dest); };
+  const dependencies = {...pkg.dependencies, '@cadence-garden/assistant-base': '0.0.1'};
+  assert.strictEqual(save({}), true);
+  assert.strictEqual(save({dependencies}), true);
+  assert.strictEqual(save({dependencies, cadence: {...pkg.cadence, plant: '@cadence-garden/assistant-base'}}), false, 'a chosen process stays chosen');
+  assert.strictEqual(save({dependencies, name: '@cadence-garden/assistant-base'}), false, 'the source of Assistant Base is no garden');
+});
+
 test('conduct offers no bridge run in a new garden of this Gardener', async () => {
   const {prepare} = await import('../lib/prepare.mjs');
   const {bridgeStatus} = await import('../lib/bridge.mjs');

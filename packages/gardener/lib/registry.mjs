@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
-import {plantPackage,loadInstalledPlant,integrityError,layerRoot,projectMode,expectedPlantVersion,PLANT_SOURCE_LAYER,NO_PLANT} from './plant-package.mjs';
+import {plantPackage,loadInstalledPlant,integrityError,layerRoot,projectMode,expectedPlantVersion,PLANT_SOURCE_LAYER,NO_PLANT,ASSISTANT_BASE_PLANT} from './plant-package.mjs';
 import {catalog as extensionCatalog,catalogNotes} from './add-extension.mjs';
 import {ownRoleIds,roleContextModules} from './role.mjs';
 import {testModeModule} from './execution-mode.mjs';
@@ -14,7 +14,7 @@ import {metadata as gardenerMetadata} from './files.mjs';
 import {contextOptions,selectGardenerContext,contextualExtension,gardenerModules,gardenerRevision,sharedCatalog,sameOperation} from './contextual-conduct.mjs';
 import {isExtensionAdapter} from './claude-adapters.mjs';
 import {loadExtensions,extensionModules,extensionSkills,extensionSummary} from './extensions.mjs';
-export const CORE_COMMANDS=Object.freeze(['bridge','create-garden','prepare','suggest','doctor','plant-state','bootstrap','discover','children','delegate','delegate-task','delegate-confirm','assignment-event','assignment-answer','assignment-area-hop','assignment-stub','assignment-escalate','assignment-breach','assignment-replace','assignment-close','assignment-clear','question-card','question-cards','question-resolve','findings','assignment-state','accept-result','accept-comment','request-revision','route','skills','status','conduct','park','parked','updates','migrate','helper','role','roles','brief','interface','delegate-context','context','import-workspace','output-preflight','mirror-preflight','interpret-check','mode','usage-guard']);
+export const CORE_COMMANDS=Object.freeze(['bridge','create-garden','prepare','suggest','doctor','plant-state','bootstrap','discover','children','delegate','delegate-task','delegate-confirm','assignment-event','assignment-answer','assignment-area-hop','assignment-stub','assignment-escalate','assignment-breach','assignment-replace','assignment-close','assignment-clear','question-card','question-cards','question-resolve','findings','assignment-state','accept-result','accept-comment','request-revision','route','skills','status','conduct','park','parked','updates','migrate','helper','role','roles','brief','interface','delegate-context','context','import-workspace','output-preflight','mirror-preflight','interpret-check','mode','usage-guard','way']);
 // Core modules and the modules of the Gardener's own roles win over an extension module of the same ID.
 export const installedExtensions=root=>loadExtensions(root,{coreModules:[...gardenerModules,...roleContextModules()],coreCommands:CORE_COMMANDS,coreSkills:[...GARDENER_OWNED]});
 
@@ -36,7 +36,9 @@ export function isGardenerOnlyGarden(root){
  let pkg;try{pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));}catch{return false;}
  if(!pkg||typeof pkg!=='object'||pkg.name===gardenerMetadata.name||pkg.cadence?.plant)return false;
  if(pkg.dependencies?.[gardenerMetadata.name]===undefined&&pkg.devDependencies?.[gardenerMetadata.name]===undefined)return false;
- return plantPackage(root,null)===null;
+ // Assistant Base in the dependencies is the Gardener's own foundation, not a chosen process. Its own source is no garden.
+ const plant=plantPackage(root,null);
+ return plant===null||plant===ASSISTANT_BASE_PLANT&&pkg.name!==plant;
 }
 export function gardenerLayer(){return createRequire(import.meta.url)('../layer/index.cjs');}
 // What a Gardener-only garden can add, from the extension catalog: the route for any

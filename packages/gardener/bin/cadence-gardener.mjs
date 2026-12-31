@@ -43,22 +43,25 @@ import {file as roleFile,ownRoleIds,installedRoleIds,customRoleIds,customDir,CUS
 import {customAssistants,customEntries,customIndex,customRoute,refusedAssistants} from '../lib/custom-roles.mjs';
 import {loadInstalledPlant} from '../lib/plant-package.mjs';
 import {interpretCheckCli} from '../lib/interpret-check.mjs';
-import {unattendedState,park,parkedReport} from '../lib/unattended.mjs';
+import {unattendedState,park,parkedReport,answerParked} from '../lib/unattended.mjs';
 import {executionModeState,isTestText,testModuleResource,testNotice,TEST_TRIGGER} from '../lib/execution-mode.mjs';
+import {way} from '../lib/way.mjs';
 import {resolveQuestion,listFindings,intakeEvent} from '../lib/question-resolve.mjs';
 import {showMode,listModes,createMode,editMode,switchMode,resetMode} from '../lib/modes.mjs';
 import {showUsageGuard,configureUsageGuard,checkUsage,parseRemaining} from '../lib/usage-guard.mjs';
 function extensionList(dir){try{return installedExtensions(projectRoot(dir)).extensions.flatMap(e=>e.commands).join(', ')||'none installed';}catch{return 'none installed';}}
 const [command,...rest]=process.argv.slice(2),flags={},positional=[];
 // Flags that never take a value, so `route --unattended "plan the sprint"` keeps the request.
-const BOOLEAN_FLAGS=new Set(['shell-form','exec-form','unattended','yes','replace','add','clear','clear-dirs','full']);
-for(let i=0;i<rest.length;i++){const a=rest[i];if(a.startsWith('--')){const key=a.slice(2),next=rest[i+1];if(next===undefined||next.startsWith('--')||BOOLEAN_FLAGS.has(key))flags[key]=true;else{flags[key]=next;i++;}}else positional.push(a);}
+const BOOLEAN_FLAGS=new Set(['shell-form','exec-form','unattended','yes','replace','add','clear','clear-dirs','full','open']);
+function parse(rest,flags={},positional=[]){for(let i=0;i<rest.length;i++){const a=rest[i];if(a.startsWith('--')){const key=a.slice(2),next=rest[i+1];if(next===undefined||next.startsWith('--')||BOOLEAN_FLAGS.has(key))flags[key]=true;else{flags[key]=next;i++;}}else positional.push(a);}return {flags,positional};}
+parse(rest,flags,positional);
+const commandFlags=flags;
 const out=(value,code=0)=>{process.stdout.write(JSON.stringify(value)+'\n');process.exitCode=code;};
 // The command that was run, without the flags that choose one part of its answer.
-const sameCommand=(root,without=[])=>{const args=process.argv.slice(2);for(const flag of ['--from','--of','--text',...without]){const at=args.indexOf(flag);if(at>=0)args.splice(at,2);}return commandPrefix(root)+args.map(a=>/^[\w./,:@=-]+$/.test(a)?a:JSON.stringify(a)).join(' ');};
+const sameCommand=(root,without=[],given=process.argv.slice(2))=>{const args=[...given];for(const flag of ['--from','--of','--text',...without]){const at=args.indexOf(flag);if(at>=0)args.splice(at,2);}return commandPrefix(root)+args.map(a=>/^[\w./,:@=-]+$/.test(a)?a:JSON.stringify(a)).join(' ');};
 // How the hooks start (lib/hook-start.mjs).
 const hookForm=()=>({shell:flags['shell-form']===true,exec:flags['exec-form']===true,hostVersion:flags['host-version']??null});
-const partFlags=()=>({...(flags.from!==undefined?{from:/^\d+$/.test(flags.from)?Number(flags.from):NaN}:{}),...(flags.of!==undefined?{of:String(flags.of)}:{})});
+const partFlags=(from=flags)=>({...(from.from!==undefined?{from:/^\d+$/.test(from.from)?Number(from.from):NaN}:{}),...(from.of!==undefined?{of:String(from.of)}:{})});
 // An answer an assistant reads: within the size a host shows, or with its first lines naming what
 // is missing and how to read it (lib/readable.mjs). --full prints it whole, for a program.
 const read=(root,value,{key='resources',pointers=false}={})=>{
@@ -71,8 +74,8 @@ const requested=typeof flags.project==='string'?flags.project:process.cwd();
 // A short receipt of what `conduct --contexts` loaded, near the top: the requested contexts and
 // the module IDs selected for them (process profile first, then the Gardener's own and its
 // installed extensions'), so a report names modules without searching the full output.
-const conductLoaded=c=>({contexts:contextFlags().contexts??[],modules:[...new Set([...(c.contextProfile?.selected||[]),...(c.gardenerContext?.selected||[])])],...(c.gardenerContext?.unavailable?.length?{unavailable:c.gardenerContext.unavailable}:{})});
-const contextFlags=()=>({...(flags.profile!==undefined?{profile:flags.profile}:{}),...(flags.contexts!==undefined?{contexts:typeof flags.contexts==='string'?flags.contexts.split(','):null}:{})});
+const conductLoaded=(c,asked)=>({contexts:asked??[],modules:[...new Set([...(c.contextProfile?.selected||[]),...(c.gardenerContext?.selected||[])])],...(c.gardenerContext?.unavailable?.length?{unavailable:c.gardenerContext.unavailable}:{})});
+const contextFlags=(from=flags)=>({...(from.profile!==undefined?{profile:from.profile}:{}),...(from.contexts!==undefined?{contexts:typeof from.contexts==='string'?from.contexts.split(','):null}:{})});
 // The installed roles come from the process package, or from the Gardener's own layer. A damaged package
 // is reported by the command that needs it.
 let installedPlantMemo;
@@ -224,14 +227,39 @@ function brief(root,[roleId,...more]){
 }
 // A new helper gets the command that loads its role with the ticket. A ticket whose `operation`
 // the role does not have goes back before anything is recorded.
+function ticketStart(root,ticket){
+ const role=recipientRole(root,ticket),c=callerOf(root,role);
+ if(c&&!c.ok)return {role,c};
+ let load=null,planned=null;if(role)try{if(ticket.operation!==undefined)flags.operation=ticket.operation;if(typeof ticket.operation==='string')planned=plannedSkill(root,role,[ticket.operation]);load=firstAction(root,role,ticket.operation);}catch(error){return {role,c,error:error.message};}
+ return {role,c,load,planned};
+}
 function sendTicket(root){
- const ticket=selectedJson(root,flags.spec),role=recipientRole(root,ticket),c=callerOf(root,role);
+ const ticket=selectedJson(root,flags.spec),{c,load,planned,error}=ticketStart(root,ticket);
  if(c&&!c.ok)return out({...c,requestId:ticket.requestId},1);
- let load=null,planned=null;if(role)try{if(ticket.operation!==undefined)flags.operation=ticket.operation;if(typeof ticket.operation==='string')planned=plannedSkill(root,role,[ticket.operation]);load=firstAction(root,role,ticket.operation);}catch(error){return out({ok:false,status:'returned-unexecuted',requestId:ticket.requestId,error:error.message,responsibility:'sender',writes:[]},1);}
+ if(error)return out({ok:false,status:'returned-unexecuted',requestId:ticket.requestId,error,responsibility:'sender',writes:[]},1);
  const r=delegateTask({project:root,ticket,testMode:executionModeState(),
   ...(flags.parent!==undefined?{parent:selectedJson(root,flags.parent)}:{}),
   ...(flags['routing-judgment']!==undefined?{routingJudgment:selectedJson(root,flags['routing-judgment'])}:{})});
  out({...r,...(load&&r.status==='pending-confirmation'?{delegateMarker:r.delegateMarker&&r.delegateMarker+markedOperation(ticket.operation),firstAction:FIRST(load)}:{}),...(r.status==='pending-confirmation'?{limit:limitLine(ticket.limit,ticket.reworkLimit),...(planned?{planned:plannedNote(planned.id)}:{})}:{}),...(c?.ok?{callerCheck:c.callerCheck}:{})},r.ok?0:1);
+}
+// The usual way in one command (lib/way.mjs): what is open and the rules, or one step with a form.
+function usualWay(root){
+ if(positional.length>1||(positional.length&&flags.open===true))throw Error('way takes one form, or --open, or nothing.');
+ const form=positional.length?selectedJson(root,positional[0]):undefined,project=typeof flags.project==='string'?['--project',flags.project]:[];
+ const ask=(...args)=>{const r=conduct(root,[...args,...project]);if(!r.ok)throw Error(r.error);return r;};
+ const start=ticket=>{
+  const {role,c,load,planned,error}=ticketStart(root,ticket);
+  if(c&&!c.ok)return {fault:{field:ticket.recipient===undefined?'document':'recipient',found:ticket.recipient??role,expected:c.error??c.detail??'a role that you may call'}};
+  if(error)return {fault:{field:'operation',found:ticket.operation??null,expected:error}};
+  // delegate-task does not know the Gardener's own roles as recipients, so a fault there is only a remark.
+  const own=role||typeof ticket.recipient!=='string'?null:ownRoleIds().find(id=>roleKey(id)===roleKey(ticket.recipient));
+  if(own)try{return {operation:markedOperation(ticket.operation),lines:[FIRST(firstAction(root,own,ticket.operation))]};}catch(e){return {remark:e.message};}
+  if(!role)return {remark:`No installed role has the name of this recipient. That is right for a person or another project; otherwise look at: ${commandPrefix(root)}roles`+(ticket.operation===undefined?'':'. The operation was not checked.')};
+  return {operation:markedOperation(ticket.operation),lines:[FIRST(load)],...(planned?{remark:plannedNote(planned.id)}:{})};
+ };
+ const r=way({project:root,now:new Date().toISOString(),open:flags.open===true,start,testMode:executionModeState(),limit:answerLimit()-1,
+  ...(form===undefined?flags.open===true?{}:{conduct:ask('--contexts','request.receive')}:{form,...(form?.kind==='hand-on'?{helpers:ask('--text','helpers')}:{})})});
+ out(r,r.ok?0:1);
 }
 function setup(root){
  const deployments=output(root,'.cadence/deployments');
@@ -243,6 +271,35 @@ function setup(root){
 }
 // Unattended run (lib/unattended.mjs): --unattended or CADENCE_UNATTENDED=1; --run-id or CADENCE_RUN_ID names the report.
 const unattended=()=>unattendedState({flag:flags.unattended===true,runId:typeof flags['run-id']==='string'?flags['run-id']:undefined});
+// Identity first, then one line per active mode (test, unattended), the boundaries and the route command; the full mode rules follow, before any module or status.
+// The hard boundaries and the route command follow within the first part of the output; the
+// texts come before the module index (lib/conduct-view.mjs).
+// `quiet`: the arguments that another command asks with; it gets the answer back, and nothing is printed or written.
+function conduct(root,quiet){
+ const flags=quiet?parse(quiet).flags:commandFlags,same=(without=[])=>sameCommand(root,without,quiet?['conduct',...quiet]:undefined);
+ // The daily update check belongs to the start of ordinary work. Test mode, set by the host or asked for
+ // with execution.test, and reading on only print text: they write no file and ask no registry.
+ const asTest=Boolean(contextFlags(flags).contexts?.includes(TEST_TRIGGER)),printOnly=Boolean(quiet)||executionModeState({root}).active||asTest||flags.text!==undefined||flags.from!==undefined;
+ // `--text <group>`: the texts of one later moment, whatever was loaded before or is asked with it.
+ if(flags.text!==undefined)flags.contexts=(groupContexts(String(flags.text))??['request.receive']).join(',');
+ const u=unattended(),x=executionModeState({root,unattended:u.active}),c=loadInstalledContext(root,contextFlags(flags));
+ if(flags.catalog!==undefined)return read(root,{ok:true,boundaries:BOUNDARIES,catalog:fullCatalog(c,flags.catalog)},{key:'catalog'});
+ const bare=flags.contexts===undefined,missing=bare?[]:notLoaded(contextFlags(flags).contexts,c.contextProfile.catalog,c.contextProfile.selected||[],(c.roleCatalog||[]).map(r=>r.id),c.gardenerContext.catalog.filter(m=>m.role===OWN_ROLE&&c.gardenerContext.selected.includes(m.id)));
+ const value={identity:IDENTITY,...missingRules(root),...projectAssistants(root),...(x.active||u.active?{active_rules:activeRules(x,u)}:{}),boundaries:BOUNDARIES,route:ROUTE,...(x.active?{execution_mode:x}:{}),...(u.active?{unattended:u}:{}),...(bare?{next:CONDUCT_NEXT}:{...(missing.length?{not_loaded:missing}:{}),loaded:conductLoaded(c,contextFlags(flags).contexts)}),ok:true,mode:modeReceipt(root,projectMode(root)),operatingMode:operatingMode(root),...(u.active?{}:{unattended:u}),...conductIndex(c),...(printOnly?{}:{update_check:checkDaily(root,{timeZone:typeof flags.timezone==='string'?flags.timezone:undefined})}),bridge:bridgeStatus(root)};
+ const testing=asTest||x.active,notice=testNotice(root,{testing,command:`${same(['--contexts'])} --contexts ${[...(contextFlags(flags).contexts??['request.receive','work.start']),TEST_TRIGGER].join(',')}`});
+ if(bare){const {identity,active_rules,boundaries,route,execution_mode,...rest}=value;return read(root,{identity,...(active_rules?{active_rules}:{}),...(notice.test?notice:{}),boundaries,route,...(execution_mode?{execution_mode}:{}),...(rest.unattended?.active?{unattended:rest.unattended}:{}),...(notice.test_mode?notice:{}),...rest},{pointers:bare});}
+ if(flags.full===true)return read(root,value,{pointers:bare});
+ // An assistant gets what it acts on; the status and receipt fields stay in --full, for programs.
+ const {identity,active_rules,boundaries,route,execution_mode,unattended:night,not_loaded,update_check,bridge,gardenerOnly,operatingMode:mode}=value,gone=c.gardenerContext.unavailable;
+ const records=recordsRuns(root);
+ // Texts of the project that belong to this moment, and not already to the start of work.
+ const texts=contexts=>loadInstalledContext(root,{profile:'contextual',contexts}).resources.filter(x=>x.layer==='project'),mine=flags.text===undefined?[]:momentContexts(String(flags.text));
+ const started=mine.length?new Set(texts(['request.receive','work.start']).map(x=>x.absolute)):null,own=[...(flags.text==='preferences'?[rulesText(root)]:[]),...(started?texts(mine).filter(x=>!started.has(x.absolute)):[])];
+ const r=conductStart({...value,resources:value.resources.filter(t=>!isTestText(t))},{head:{identity:{identity,...(active_rules?{active_rules}:{}),...(notice.test?notice:{})},rest:{...missingRules(root),boundaries,route,...projectAssistants(root),...(execution_mode?{execution_mode}:{}),...(notice.test_mode?notice:{}),...(u.active?{unattended:night}:{}),...(mode.fallback||mode.active!=='accountable'?{operatingMode:mode}:{}),...(not_loaded?{not_loaded}:{}),...(gone?.length?{gardenerContext:{unavailable:gone,unavailableReason:c.gardenerContext.unavailableReason}}:{}),...(gardenerOnly?{gardenerOnly}:{}),...(bridge?.next?{bridge}:{})}},
+  once:{...(update_check?.prompt?{update_check}:update_check?.state==='check-unavailable'?{update_check:`Today's update check could not finish, so it is unknown whether a newer version exists. Say so briefly and go on. To try again when the person wants it, run: ${commandPrefix(root)}updates --check`}:{})},
+  asked:sameOperation(contextFlags(flags).contexts,[...c.gardenerContext.catalog,...c.contextProfile.catalog]),boundary:boundaryText(root),own,usage:usageAtStart(root),rules:new Set(projectAdditions(root).map(a=>a.path).filter(p=>p!=='AGENTS.md')),keep:records?['finish']:[],...(asTest?{run:`${same(['--contexts'])} --contexts ${TEST_TRIGGER}`,index:`${same(['--contexts'])} --contexts ${TEST_TRIGGER} --catalog`}:{run:same(['--contexts'])}),command:same(),root,limit:answerLimit(),...partFlags(flags),...(flags.text!==undefined?{text:String(flags.text)}:{})});
+ return quiet?r:out(r,r.ok?0:1);
+}
 const MODE_USAGE='mode [show|list] | mode create (--extend|--duplicate) --spec <mode.json> | mode edit --spec <mode.json> | mode switch <id> | mode reset (flag forms: --create, --edit, --set <id>, --reset)';
 // The active operating mode for this turn; an unresolvable one reports the fallback note.
 function operatingMode(root){try{const s=showMode(root);return {active:s.active,rules:s.rules.map(r=>r.id),...(s.fallback?{fallback:true,selected:s.selected,note:s.note}:{})};}catch(error){return {active:'accountable',fallback:true,note:'Operating modes could not be read ('+error.message+'); running accountable.'};}}
@@ -347,33 +404,7 @@ try{
    if(action==='config'){const r=hookConfig(root,packageDir,{args:positional.slice(1),flags});out(r,r.ok?0:1);}
    else{const u=unattended();out(gardenerHooks(root,{action,form:hookForm(),yes:flags.yes===true,unattended:u,park:spec=>park(root,u,spec)}));}}
   else if(command==='guard'){const r=guardCommand(root,{action:positional[0]||'status',yes:flags.yes===true,replace:flags.replace===true});out(r,r.ok?0:1);}
-  // Identity first, then one line per active mode (test, unattended), the boundaries and the route command; the full mode rules follow, before any module or status.
-  // The hard boundaries and the route command follow within the first part of the output; the
-  // texts come before the module index (lib/conduct-view.mjs).
-  else if(command==='conduct')(()=>{
-   // The daily update check belongs to the start of ordinary work. Test mode, set by the host or asked for
-   // with execution.test, and reading on only print text: they write no file and ask no registry.
-   const asTest=Boolean(contextFlags().contexts?.includes(TEST_TRIGGER)),printOnly=executionModeState({root}).active||asTest||flags.text!==undefined||flags.from!==undefined;
-   // `--text <group>`: the texts of one later moment, whatever was loaded before or is asked with it.
-   if(flags.text!==undefined)flags.contexts=(groupContexts(String(flags.text))??['request.receive']).join(',');
-   const u=unattended(),x=executionModeState({root,unattended:u.active}),c=loadInstalledContext(root,contextFlags());
-   if(flags.catalog!==undefined)return read(root,{ok:true,boundaries:BOUNDARIES,catalog:fullCatalog(c,flags.catalog)},{key:'catalog'});
-   const bare=flags.contexts===undefined,missing=bare?[]:notLoaded(contextFlags().contexts,c.contextProfile.catalog,c.contextProfile.selected||[],(c.roleCatalog||[]).map(r=>r.id),c.gardenerContext.catalog.filter(m=>m.role===OWN_ROLE&&c.gardenerContext.selected.includes(m.id)));
-   const value={identity:IDENTITY,...missingRules(root),...projectAssistants(root),...(x.active||u.active?{active_rules:activeRules(x,u)}:{}),boundaries:BOUNDARIES,route:ROUTE,...(x.active?{execution_mode:x}:{}),...(u.active?{unattended:u}:{}),...(bare?{next:CONDUCT_NEXT}:{...(missing.length?{not_loaded:missing}:{}),loaded:conductLoaded(c)}),ok:true,mode:modeReceipt(root,projectMode(root)),operatingMode:operatingMode(root),...(u.active?{}:{unattended:u}),...conductIndex(c),...(printOnly?{}:{update_check:checkDaily(root,{timeZone:typeof flags.timezone==='string'?flags.timezone:undefined})}),bridge:bridgeStatus(root)};
-   const testing=asTest||x.active,notice=testNotice(root,{testing,command:`${sameCommand(root,['--contexts'])} --contexts ${[...(contextFlags().contexts??['request.receive','work.start']),TEST_TRIGGER].join(',')}`});
-   if(bare){const {identity,active_rules,boundaries,route,execution_mode,...rest}=value;return read(root,{identity,...(active_rules?{active_rules}:{}),...(notice.test?notice:{}),boundaries,route,...(execution_mode?{execution_mode}:{}),...(rest.unattended?.active?{unattended:rest.unattended}:{}),...(notice.test_mode?notice:{}),...rest},{pointers:bare});}
-   if(flags.full===true)return read(root,value,{pointers:bare});
-   // An assistant gets what it acts on; the status and receipt fields stay in --full, for programs.
-   const {identity,active_rules,boundaries,route,execution_mode,unattended:night,not_loaded,update_check,bridge,gardenerOnly,operatingMode:mode}=value,gone=c.gardenerContext.unavailable;
-   const records=recordsRuns(root);
-   // Texts of the project that belong to this moment, and not already to the start of work.
-   const texts=contexts=>loadInstalledContext(root,{profile:'contextual',contexts}).resources.filter(x=>x.layer==='project'),mine=flags.text===undefined?[]:momentContexts(String(flags.text));
-   const started=mine.length?new Set(texts(['request.receive','work.start']).map(x=>x.absolute)):null,own=[...(flags.text==='preferences'?[rulesText(root)]:[]),...(started?texts(mine).filter(x=>!started.has(x.absolute)):[])];
-   const r=conductStart({...value,resources:value.resources.filter(t=>!isTestText(t))},{head:{identity:{identity,...(active_rules?{active_rules}:{}),...(notice.test?notice:{})},rest:{...missingRules(root),boundaries,route,...projectAssistants(root),...(execution_mode?{execution_mode}:{}),...(notice.test_mode?notice:{}),...(u.active?{unattended:night}:{}),...(mode.fallback||mode.active!=='accountable'?{operatingMode:mode}:{}),...(not_loaded?{not_loaded}:{}),...(gone?.length?{gardenerContext:{unavailable:gone,unavailableReason:c.gardenerContext.unavailableReason}}:{}),...(gardenerOnly?{gardenerOnly}:{}),...(bridge?.next?{bridge}:{})}},
-    once:{...(update_check?.prompt?{update_check}:update_check?.state==='check-unavailable'?{update_check:`Today's update check could not finish, so it is unknown whether a newer version exists. Say so briefly and go on. To try again when the person wants it, run: ${commandPrefix(root)}updates --check`}:{})},
-    asked:sameOperation(contextFlags().contexts,[...c.gardenerContext.catalog,...c.contextProfile.catalog]),boundary:boundaryText(root),own,usage:usageAtStart(root),rules:new Set(projectAdditions(root).map(a=>a.path).filter(p=>p!=='AGENTS.md')),keep:records?['finish']:[],...(asTest?{run:`${sameCommand(root,['--contexts'])} --contexts ${TEST_TRIGGER}`,index:`${sameCommand(root,['--contexts'])} --contexts ${TEST_TRIGGER} --catalog`}:{run:sameCommand(root,['--contexts'])}),command:sameCommand(root),root,limit:answerLimit(),...partFlags(),...(flags.text!==undefined?{text:String(flags.text)}:{})});
-   return out(r,r.ok?0:1);
-  })();
+  else if(command==='conduct')conduct(root);
   // Migration: move this garden to @cadence-garden/gardener (lib/bridge.mjs).
   else if(command==='bridge'&&OLD_GARDENER===NEW_GARDENER)out({ok:true,state:'not-needed',message:'This garden already runs '+NEW_GARDENER+'; there is nothing to migrate. The migration runs from an earlier Gardener.'});
   else if(command==='bridge'){if(flags.run){const r=runBridge(root);out(r,r.ok?0:1);}else if(flags.preflight){const {inventory,...r}=preflight(root);out({...r,summary:{customAssistants:inventory.customAssistants.map(a=>a.id),skills:inventory.skills.length,files:inventory.files.length,dependents:inventory.dependents.map(d=>({name:d.name,declared:Boolean(d.declared),bridgeData:d.source,successor:d.bridge?.successor??null})),assistantBase:inventory.assistantBase,unauthoredRoles:inventory.unauthoredRoles.map(r=>({id:r.id,decision:r.decision})),followUps:inventory.unauthoredRoles.filter(r=>r.decision==='migrate').map(r=>({id:r.id,path:r.from+'/',action:PENDING_ACTION,record:PENDING_FILE})),unfinished:inventory.work.open.length}},r.ok?0:1);}else out(bridgeStatus(root));}
@@ -444,7 +475,9 @@ try{
   // Unattended runs park questions instead of asking; `parked` is the end-of-run report.
   // The question goes inline (`park "<question>" [--item --owner --why --options a,b]`) or in a --spec file.
   else if(command==='park'){const spec=flags.spec!==undefined?selectedJson(root,flags.spec):{question:positional.join(' ')||(typeof flags.question==='string'?flags.question:''),...(typeof flags.item==='string'?{item:flags.item}:{}),...(typeof flags.owner==='string'?{owner:flags.owner}:{}),...(typeof flags.why==='string'?{why:flags.why}:{}),...(typeof flags.recommendation==='string'?{recommendation:flags.recommendation}:{}),...(typeof flags.options==='string'?{options:flags.options.split(',').map(o=>o.trim()).filter(Boolean)}:{})};const r=park(root,unattended(),spec);out(r,r.ok?0:1);}
-  else if(command==='parked'){const r=parkedReport(root,unattended());out(r,r.ok?0:1);}
+  // Outside of a run `parked` shows what is still open in every run; --answered <key> marks one as answered.
+  else if(command==='parked'){const u=unattended(),runId=typeof flags['run-id']==='string'?flags['run-id']:undefined,r=flags.answered!==undefined?answerParked(root,u,flags.answered,{runId}):parkedReport(root,u,{runId});out(r,r.ok?0:1);}
+  else if(command==='way')usualWay(root);
   else if(command==='discover')out(discover({project:root}));
   else if(command==='children')out(children({project:root}));
   else if(command==='delegate')out(delegate({project:root,child:flags.child,request:typeof flags.request==='string'?flags.request:positional.join(' ')}));
@@ -481,6 +514,6 @@ try{
   }else if(command==='status'){
    let state=null;try{state=JSON.parse(fs.readFileSync(output(root,'.cadence/bootstrap.json'),'utf8'));}catch{}
    out({ok:true,project:root,mode:modeReceipt(root,projectMode(root)),bootstrap:state,setup:setup(root),skills:loadSkills(root).length,gardeners:children({project:root}),orientation:discover({project:root}),extensions:extensionSummary(installedExtensions(root)),activated:false});
-  }else out({ok:false,error:'Commands: bridge, create-garden, prepare, suggest, doctor, hooks, guard, interpret-check, plant-state, bootstrap, discover, children, delegate, delegate-task, preferences, garden-preferences, delegate-confirm, assignment-event, assignment-answer, assignment-area-hop, assignment-stub, assignment-escalate, assignment-breach, assignment-replace, assignment-close, assignment-clear, question-card, question-cards, question-resolve, findings, assignment-state, accept-result, accept-answer, accept-comment, request-revision, route, skills, status, conduct, park, parked, updates, migrate, helper, role, roles, import-workspace, output-preflight, mirror-preflight, mode, usage-guard; extension commands: '+extensionList(requested)+'.'},2);
+  }else out({ok:false,error:'Commands: bridge, create-garden, prepare, suggest, doctor, hooks, guard, interpret-check, plant-state, bootstrap, discover, children, delegate, delegate-task, preferences, garden-preferences, delegate-confirm, assignment-event, assignment-answer, assignment-area-hop, assignment-stub, assignment-escalate, assignment-breach, assignment-replace, assignment-close, assignment-clear, question-card, question-cards, question-resolve, findings, assignment-state, accept-result, accept-answer, accept-comment, request-revision, route, skills, status, conduct, park, parked, updates, migrate, helper, role, roles, import-workspace, output-preflight, mirror-preflight, mode, usage-guard, way; extension commands: '+extensionList(requested)+'.'},2);
  }
 }catch(error){out({ok:false,error:error.message,...(error.phase?{phase:error.phase,partial:error.partial}:{}),...(error.conflicts?{conflicts:error.conflicts}: {})},1);}
