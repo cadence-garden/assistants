@@ -1,0 +1,19 @@
+{
+ "block": "project-context",
+ "operations": {
+  "resolve": {
+   "about": "Finds the project of a request in the registry of projects, a YAML file.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [ "schema_version", "projects" ],
+    "properties": {
+     "schema_version": { "const": 1 },
+     "projects": { "type": "object", "additionalProperties": true, "description": "a record with one entry for each project" },
+     "default_project": { "type": [ "string", "null" ], "format": "text", "description": "the ID of one of the projects, or null" }
+    }
+   },
+   "example": { "schema_version": 1, "projects": { "shop": { "state": "draft", "backlogs": {}, "repositories": {}, "routes": [] } }, "default_project": "shop" }
+  }
+ }
+}

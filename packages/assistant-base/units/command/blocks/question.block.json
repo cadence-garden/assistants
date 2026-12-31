@@ -1,0 +1,282 @@
+{
+ "block": "question",
+ "definitions": {
+  "question": {
+   "type": "object",
+   "required": [ "requestId", "correlationId", "upstreamRequestId", "question", "kind", "item", "area", "options", "recommendation", "holding", "sourcesChecked", "redReason" ],
+   "properties": {
+    "requestId": { "type": "string", "format": "id" },
+    "correlationId": { "type": "string", "format": "text" },
+    "upstreamRequestId": { "type": [ "string", "null" ], "format": "text", "description": "the request ID of the order or question that this one belongs to, or null" },
+    "question": { "type": "string", "format": "text" },
+    "kind": { "enum": [ "decision", "preference", "fact", "access" ] },
+    "item": { "type": "string", "format": "text" },
+    "area": { "type": "string", "format": "text" },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [ "option", "consequence" ],
+      "properties": { "option": { "type": "string", "format": "text" }, "consequence": { "type": "string", "format": "text" } }
+     }
+    },
+    "recommendation": {
+     "type": [ "object", "null" ],
+     "required": [ "answer", "reason", "reversible" ],
+     "properties": { "answer": { "type": "string", "format": "text" }, "reason": { "type": "string", "format": "text" }, "reversible": { "type": "boolean" } }
+    },
+    "holding": {
+     "type": "object",
+     "required": [ "blockedStep", "checkpointRef" ],
+     "properties": { "blockedStep": { "type": "string", "format": "text" }, "checkpointRef": { "type": "string", "format": "text" } }
+    },
+    "sourcesChecked": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [ "source", "state", "finding" ],
+      "properties": {
+       "source": { "type": "string", "format": "text" },
+       "state": { "enum": [ "read", "absent", "inaccessible", "unread" ] },
+       "finding": { "type": "string", "format": "text" }
+      }
+     },
+     "minItems": 1,
+     "description": "a list with at least 1 source where you looked"
+    },
+    "redReason": { "type": [ "string", "null" ], "format": "text", "description": "one word when only a person may decide, or null" }
+   },
+   "allOf": [
+    {
+     "if": { "properties": { "kind": { "enum": [ "decision", "preference" ] } } },
+     "then": {
+      "properties": { "options": { "type": "array", "minItems": 2 }, "recommendation": { "type": "object", "description": "a record with answer, reason, reversible" } }
+     }
+    },
+    {
+     "if": { "properties": { "kind": { "const": "fact" } } },
+     "then": { "properties": { "options": { "type": "array", "maxItems": 0 }, "recommendation": { "const": null } } }
+    },
+    {
+     "if": { "properties": { "kind": { "const": "access" } } },
+     "then": {
+      "properties": { "options": { "type": "array", "maxItems": 0 }, "recommendation": { "type": "object", "description": "a record with answer, reason, reversible" } }
+     }
+    }
+   ]
+  },
+  "answer": {
+   "type": "object",
+   "required": [ "text", "basis", "reversible", "undo" ],
+   "properties": {
+    "text": { "type": "string", "format": "text" },
+    "basis": { "type": "string", "format": "text" },
+    "reversible": { "type": "boolean" },
+    "undo": { "type": "string", "description": "a text that says how it is undone, empty where it cannot be undone" }
+   },
+   "allOf": [
+    {
+     "if": { "properties": { "reversible": { "const": true } } },
+     "then": { "properties": { "undo": { "type": "string", "format": "text", "description": "a text that says how it is undone" } } }
+    }
+   ]
+  }
+ },
+ "operations": {
+  "station": {
+   "about": "Saves who this chat is, who started it, and whom it started.",
+   "input": {
+    "type": "object",
+    "required": [ "owner", "address", "up", "down" ],
+    "properties": {
+     "owner": { "type": "string", "format": "line" },
+     "address": { "type": "string", "format": "line" },
+     "up": { "type": [ "string", "null" ], "format": "line", "description": "the address of the chat that started this one, or null at the top" },
+     "down": {
+      "type": "array",
+      "items": { "type": "string", "format": "line" },
+      "description": "a list with the addresses of the chats that this one started, which may be empty"
+     }
+    }
+   },
+   "example": { "owner": "Writer", "address": "example/writer", "up": "example/lead", "down": [] }
+  },
+  "ask": {
+   "about": "Asks the one who started this chat.",
+   "input": { "$ref": "#/definitions/question" },
+   "example": {
+    "requestId": "price-date",
+    "correlationId": "order-7",
+    "upstreamRequestId": "order-7",
+    "question": "When does the price list change?",
+    "kind": "fact",
+    "item": "price-list",
+    "area": "sales",
+    "options": [],
+    "recommendation": null,
+    "holding": { "blockedStep": "write the page", "checkpointRef": "docs/page.md" },
+    "sourcesChecked": [ { "source": "handbook", "state": "read", "finding": "names no date" } ],
+    "redReason": null
+   }
+  },
+  "receive": { "about": "Takes in a message. It takes the place of the message, no file of your own.", "input": null },
+  "judge": {
+   "about": "Answers a question, passes it on, or asks for something that is missing.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "inputDigest", "route", "reason" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "inputDigest": { "type": "string", "format": "text", "description": "the inputDigest that stands in the judgment you were asked for" },
+     "route": { "enum": [ "mine", "not-mine", "missing" ] },
+     "reason": { "type": "string", "format": "text" },
+     "answer": { "$ref": "#/definitions/answer" },
+     "sources": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [ "source", "state", "finding" ],
+       "properties": { "source": { "type": "string", "format": "text" }, "state": { "enum": [ "read", "not-needed" ] }, "finding": { "type": "string", "format": "text" } }
+      },
+      "description": "a list with one entry for each source that was unread, else empty"
+     },
+     "addition": { "type": [ "string", "null" ], "format": "text" },
+     "question": { "$ref": "#/definitions/question" },
+     "to": { "type": "string", "format": "text", "description": "the address of the chat that is asked" }
+    },
+    "allOf": [
+     {
+      "if": { "properties": { "route": { "const": "mine" } } },
+      "then": {
+       "properties": {
+        "answer": { "type": "object", "description": "a record with text, basis, reversible, undo" },
+        "sources": { "type": "array" },
+        "addition": false,
+        "question": false,
+        "to": false
+       },
+       "required": [ "answer", "sources" ]
+      }
+     },
+     {
+      "if": { "properties": { "route": { "const": "not-mine" } } },
+      "then": {
+       "properties": { "addition": { "type": [ "string", "null" ], "description": "a text or null" }, "answer": false, "sources": false, "question": false, "to": false },
+       "required": [ "addition" ]
+      }
+     },
+     {
+      "if": { "properties": { "route": { "const": "missing" } } },
+      "then": {
+       "properties": {
+        "question": { "type": "object", "description": "a whole question, as for ask" },
+        "to": { "type": "string", "format": "text", "description": "the address of the chat that is asked" },
+        "answer": false,
+        "sources": false,
+        "addition": false
+       },
+       "required": [ "question", "to" ]
+      }
+     }
+    ]
+   },
+   "example": {
+    "requestId": "price-date",
+    "inputDigest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "route": "mine",
+    "reason": "The shop is my area.",
+    "answer": { "text": "On the first of March.", "basis": "The calendar of the shop names this day.", "reversible": true, "undo": "Change the date on the page." },
+    "sources": []
+   }
+  },
+  "permission": {
+   "about": "Answers with a permission that a person has recorded. Only at the top.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "answer", "permission", "touches" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "answer": { "$ref": "#/definitions/answer" },
+     "permission": {
+      "type": "object",
+      "required": [ "id", "words" ],
+      "properties": {
+       "id": { "type": "string", "format": "line" },
+       "words": { "type": "string", "format": "text", "description": "the whole words of the person, as they stand in the file" }
+      }
+     },
+     "touches": {
+      "type": "object",
+      "required": [ "protection", "deletionForGood", "money", "access", "privateToPublic" ],
+      "properties": {
+       "protection": { "type": "boolean" },
+       "deletionForGood": { "type": "boolean" },
+       "money": { "type": "boolean" },
+       "access": { "type": "boolean" },
+       "privateToPublic": { "type": "boolean" }
+      }
+     },
+     "notCovered": {
+      "type": "object",
+      "required": [ "text", "applies" ],
+      "properties": { "text": { "type": "string", "description": "the text behind **Not covered:** in the section of the permission" }, "applies": { "type": "boolean" } },
+      "description": "a record with text and applies: what the permission leaves out, and whether it applies here"
+     }
+    }
+   },
+   "example": {
+    "requestId": "price-date",
+    "answer": { "text": "On the first of March.", "basis": "The calendar of the shop names this day.", "reversible": true, "undo": "Change the date on the page." },
+    "permission": { "id": "SP-1", "words": "Yes, release the price list when the checks are green." },
+    "touches": { "protection": false, "deletionForGood": false, "money": false, "access": false, "privateToPublic": false },
+    "notCovered": { "text": "none", "applies": false }
+   }
+  },
+  "permission-entry": {
+   "about": "Shows the words of a permission and its entry for the settings. Changes nothing.",
+   "input": {
+    "type": "object",
+    "required": [ "file", "id" ],
+    "properties": { "file": { "type": "string", "format": "text", "description": "the path of the file with the permission" }, "id": { "type": "string", "format": "line" } }
+   },
+   "example": { "file": "docs/permissions.md", "id": "SP-1" }
+  },
+  "person": {
+   "about": "Hands in what a person answered.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "words" ],
+    "properties": { "requestId": { "type": "string", "format": "id" }, "words": { "type": "string", "format": "text", "description": "the person's own words, whole and unchanged" } }
+   },
+   "example": { "requestId": "price-date", "words": "On the first of March." }
+  },
+  "cancel": {
+   "about": "Takes your own question back.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "reason" ],
+    "properties": { "requestId": { "type": "string", "format": "id" }, "reason": { "type": "string", "format": "text" } }
+   },
+   "example": { "requestId": "price-date", "reason": "The date stands in the calendar." }
+  },
+  "gone": {
+   "about": "Says that a chat on the way no longer exists.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "address", "seen", "successor" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "address": { "type": "string", "format": "text" },
+     "seen": { "enum": [ "archived", "deleted", "unknown" ] },
+     "successor": { "type": [ "string", "null" ], "format": "text", "description": "the address of the chat that takes its place, or null" }
+    }
+   },
+   "example": { "requestId": "price-date", "address": "example/lead", "seen": "archived", "successor": null }
+  },
+  "status": {
+   "about": "Shows what is open, or one request. Works without a file too.",
+   "input": { "type": "object", "required": [], "properties": { "requestId": { "type": "string", "format": "id" } } },
+   "example": { "requestId": "price-date" }
+  }
+ }
+}

@@ -124,10 +124,5 @@ const OPERATIONS = {
   },
 };
 
-// Called like `question`: the start file has read the words, and turns an error into { ok: false, error }.
-export function release({ root, operation, file, station = null }) {
-  need(station === null, '--station: release does not have this option, because it does not ask who calls');
-  need(Object.hasOwn(OPERATIONS, operation ?? ''), `unknown operation ${operation ?? '(none)'}; use one of ${Object.keys(OPERATIONS).join(', ')}`);
-  need(file !== null, `release ${operation}: a file is needed`);
-  return OPERATIONS[operation](root, readInput(root, file));
-}
+// Called like `question`: the start file has read the words and checked the input, and turns an error into a refusal.
+export const release = ({ root, operation, input }) => OPERATIONS[operation](root, input);

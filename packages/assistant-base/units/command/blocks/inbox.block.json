@@ -1,0 +1,312 @@
+{
+ "block": "inbox",
+ "operations": {
+  "arrive": {
+   "about": "Takes in an order, with --sender <address> as it stands on the message.",
+   "input": {
+    "type": "object",
+    "required": [ "packet", "skill", "required" ],
+    "properties": {
+     "packet": {
+      "type": "object",
+      "required": [ "requestId", "correlationId", "recipient", "revision", "assignment", "returnRoute", "ticketDigest", "ticket", "receiptFile" ],
+      "properties": {
+       "requestId": { "type": "string", "format": "id" },
+       "correlationId": { "type": "string", "format": "text" },
+       "recipient": { "type": "string", "format": "text", "description": "the owner of the station that receives the order" },
+       "revision": { "type": "string", "format": "text" },
+       "assignment": { "type": "string", "format": "text", "description": "the address of the station that receives the order" },
+       "returnRoute": { "type": "string", "format": "text", "description": "the address that gets the result" },
+       "ticketDigest": { "type": "string", "format": "sha256", "description": "the SHA-256 of the ticket as JSON without blanks" },
+       "ticket": { "type": "object", "additionalProperties": true, "description": "the whole ticket, a record, as it arrived" },
+       "receiptFile": { "type": "string", "format": "text", "description": "the path of the receipt in the project, as the order names it" }
+      },
+      "additionalProperties": true,
+      "description": "a record with requestId, correlationId, recipient, revision, assignment, returnRoute, ticketDigest, ticket, receiptFile"
+     },
+     "skill": { "type": [ "string", "null" ], "format": "text", "description": "the name of the Skill, or null" },
+     "required": {
+      "type": "array",
+      "items": { "type": "string", "format": "text" },
+      "description": "a list with the names of the fields that the order must have, which may be empty"
+     }
+    }
+   },
+   "example": {
+    "packet": {
+     "requestId": "order-7",
+     "correlationId": "example",
+     "recipient": "Writer",
+     "revision": "1",
+     "assignment": "example/writer",
+     "returnRoute": "example/lead",
+     "ticketDigest": "ce79aaa6bba6416ae1df4a14950b0d7463b67f408a14e8be20aed05e970e080a",
+     "ticket": {
+      "requestId": "order-7",
+      "correlationId": "example",
+      "recipient": "Writer",
+      "outcome": "Write the price page.",
+      "returnRoute": "example/lead",
+      "workOrder": { "revision": "1", "assignment": "example/writer" }
+     },
+     "receiptFile": ".local/orders/order-7.json"
+    },
+    "skill": "write-guide",
+    "required": []
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "judge": {
+   "about": "Says which missing fields the order answers after all.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "inputDigest", "fields" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "inputDigest": { "type": "string", "format": "text", "description": "the inputDigest that stands in the judgment you were asked for" },
+     "fields": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [ "name", "answer" ],
+       "properties": {
+        "name": { "type": "string", "format": "text" },
+        "answer": { "enum": [ "missing", "value" ] },
+        "value": { "description": "the value of the field, not empty" },
+        "source": { "type": "string", "format": "text", "description": "where in the order it stands" },
+        "quote": { "type": "string", "format": "text", "description": "the words of the order, letter for letter" }
+       },
+       "additionalProperties": true,
+       "allOf": [
+        {
+         "if": { "properties": { "answer": { "const": "value" } } },
+         "then": {
+          "properties": {
+           "value": { "description": "the value of the field, not empty" },
+           "source": { "type": "string", "format": "text", "description": "where in the order it stands" },
+           "quote": { "type": "string", "format": "text", "description": "the words of the order, letter for letter" }
+          },
+          "required": [ "value", "source", "quote" ]
+         }
+        }
+       ]
+      },
+      "description": "a list with one entry for each field that was asked for"
+     }
+    }
+   },
+   "example": {
+    "requestId": "order-7",
+    "inputDigest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "fields": [
+     { "name": "scope", "answer": "value", "value": "the price page", "source": "outcome", "quote": "Write the price page." },
+     { "name": "criteria", "answer": "missing" }
+    ]
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "start": {
+   "about": "Begins the work.",
+   "input": { "type": "object", "required": [ "requestId" ], "properties": { "requestId": { "type": "string", "format": "id" } } },
+   "example": { "requestId": "order-7" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "attempt": {
+   "about": "Counts one try of a step, or one round.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "step", "kind" ],
+    "properties": { "requestId": { "type": "string", "format": "id" }, "step": { "type": "string", "format": "text" }, "kind": { "enum": [ "step", "round" ] } }
+   },
+   "example": { "requestId": "order-7", "step": "write the page", "kind": "step" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "effect": {
+   "about": "Notes an effect before it happens, and what became of it.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "effectId", "phase" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "effectId": { "type": "string", "format": "text" },
+     "phase": { "enum": [ "begin", "done", "failed", "unclear" ] },
+     "content": { "type": "string", "format": "sha256", "description": "the SHA-256 of what is sent or written" }
+    },
+    "allOf": [
+     {
+      "if": { "properties": { "phase": { "const": "begin" } } },
+      "then": { "properties": { "content": { "type": "string", "format": "sha256", "description": "the SHA-256 of what is sent or written" } }, "required": [ "content" ] }
+     },
+     { "if": { "properties": { "phase": { "enum": [ "done", "failed", "unclear" ] } } }, "then": { "properties": { "content": false } } }
+    ]
+   },
+   "example": { "requestId": "order-7", "effectId": "mail-to-shop", "phase": "begin", "content": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "link": {
+   "about": "Says that two requests share their effects.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "to" ],
+    "properties": { "requestId": { "type": "string", "format": "id" }, "to": { "type": "string", "format": "id", "description": "the ID of the other request" } }
+   },
+   "example": { "requestId": "order-7", "to": "order-8" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "finish": {
+   "about": "Hands in the result.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "outcome", "values", "evidence", "uncertainties", "nextAction", "nextOwner" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "outcome": { "enum": [ "done", "partial", "blocked" ] },
+     "values": { "type": "object", "additionalProperties": true },
+     "evidence": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [ "place", "revision" ],
+       "properties": { "place": { "type": "string", "format": "text" }, "revision": { "type": "string", "format": "text" } },
+       "additionalProperties": true
+      }
+     },
+     "uncertainties": { "type": "array", "items": { "type": "string", "format": "text" } },
+     "nextAction": { "type": [ "string", "null" ] },
+     "nextOwner": { "type": [ "string", "null" ] }
+    },
+    "allOf": [ { "if": { "properties": { "outcome": { "const": "done" } } }, "then": { "properties": { "evidence": { "type": "array", "minItems": 1 } } } } ]
+   },
+   "example": {
+    "requestId": "order-7",
+    "outcome": "done",
+    "values": { "file": "docs/page.md" },
+    "evidence": [ { "place": "docs/page.md", "revision": "r1" } ],
+    "uncertainties": [],
+    "nextAction": "Read the draft",
+    "nextOwner": "example/lead"
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "delivered": {
+   "about": "Notes that the result arrived.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "deliveryId", "by", "at" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "deliveryId": { "type": "string", "format": "text", "description": "the deliveryId of the callback" },
+     "by": { "type": "string", "format": "text", "description": "the address that got the callback" },
+     "at": { "type": "string", "format": "time" }
+    }
+   },
+   "example": { "requestId": "order-7", "deliveryId": "order-7/callback", "by": "example/lead", "at": "2026-12-31T10:00:00.000Z" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  },
+  "status": {
+   "about": "Shows what is open, or one request. Works without a file too.",
+   "input": { "type": "object", "required": [], "properties": { "requestId": { "type": "string", "format": "id" } } },
+   "example": { "requestId": "order-7" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "skills": ".cadence/units.json",
+    "mayOrder": ".cadence/units.json",
+    "root": "the folder in which the command runs",
+    "sender": "the option --sender of arrive",
+    "openQuestions": "the saved questions of this station"
+   }
+  }
+ }
+}

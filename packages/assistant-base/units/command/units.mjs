@@ -162,15 +162,8 @@ function warnWhenNotIgnored(root) {
   if (status === 1) process.stderr.write(`warning: ${HOME}/ is not ignored by git; add this line to .gitignore: ${HOME}/\n`);
 }
 
-// Which options a call has, besides --station.
-export const optionsOf = (unit, operation) => (unit === 'inbox' && operation === 'arrive' ? ['sender'] : unit === 'effect' && operation !== 'order' ? ['order'] : []);
-
-export const NAMES = Object.keys(UNITS);
-
-export async function call({ root, unit, operation, file, station: address, options }) {
-  need(operation !== null, `${unit}: an operation is needed`);
+export async function call({ root, unit, operation, input, station: address, options }) {
   const station = findStation(root, address);
-  const input = file === null ? {} : readInput(root, file);
   const folder = path.join(root, HOME, unit, path.basename(station.folder));
   const answer = await UNITS[unit]({ root, operation, input, station, folder, options, now: new Date().toISOString() });
   if (!['status', 'report'].includes(operation)) warnWhenNotIgnored(root);

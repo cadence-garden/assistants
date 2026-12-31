@@ -1,0 +1,262 @@
+{
+ "block": "helper",
+ "operations": {
+  "prepare": {
+   "about": "Prepares the work of a helper.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "task", "inputs", "outputs", "tools", "effects", "budget", "retries", "returnRoute" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "role": { "type": [ "string", "null" ], "format": "text", "description": "the ID of a role, or null" },
+     "task": { "type": "string", "format": "text" },
+     "inputs": { "type": "array", "items": { "type": "string", "format": "text" } },
+     "outputs": { "type": "array", "items": { "type": "string", "format": "text" } },
+     "tools": { "type": "array", "items": { "type": "string", "format": "text" }, "description": "a list of tools that you have yourself" },
+     "effects": { "type": "array", "items": { "type": "string", "format": "text" }, "description": "a list of effects that you may cause yourself" },
+     "budget": { "type": "integer", "minimum": 1, "description": "a whole number of tokens from 1" },
+     "retries": { "type": "integer", "minimum": 0 },
+     "returnRoute": { "type": "string", "format": "text", "description": "the address that gets the result" },
+     "operation": { "type": [ "string", "null" ], "format": "word", "description": "one word without blanks, or null" },
+     "workClass": { "enum": [ "mechanical", "drafting", "judgment", "implementation", "adversarial", null ] },
+     "exception": {
+      "type": [ "object", "null" ],
+      "required": [ "value", "authority", "budget", "retries", "stop" ],
+      "properties": {
+       "value": { "type": "string", "format": "text" },
+       "authority": { "type": "string", "format": "text" },
+       "budget": { "type": "integer", "minimum": 1, "description": "the same number as the budget of the work" },
+       "retries": { "type": "integer", "minimum": 0 },
+       "stop": { "type": "string", "format": "text" }
+      }
+     }
+    }
+   },
+   "example": {
+    "workId": "check-guide",
+    "role": "qa",
+    "task": "Check the guide.",
+    "inputs": [ "docs/guide.md" ],
+    "outputs": [ "docs/findings.md" ],
+    "tools": [ "Read" ],
+    "effects": [],
+    "budget": 40000,
+    "retries": 1,
+    "returnRoute": "example/writer",
+    "operation": null,
+    "workClass": "judgment",
+    "exception": null
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json"
+   }
+  },
+  "judge": {
+   "about": "Says which role fits.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "inputDigest", "role" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "inputDigest": { "type": "string", "format": "text", "description": "the inputDigest that stands in the judgment you were asked for" },
+     "role": { "type": "string", "format": "text", "description": "one of the offered answers or roles" },
+     "reason": { "type": [ "string", "null" ] }
+    }
+   },
+   "example": { "workId": "check-guide", "inputDigest": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", "role": "qa", "reason": "It checks results." },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "begin": {
+   "about": "Asks whether the helper may start now.",
+   "input": { "type": "object", "required": [ "workId" ], "properties": { "workId": { "type": "string", "format": "id" } } },
+   "example": { "workId": "check-guide" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "started": {
+   "about": "Notes what the host said to the start.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "result", "words" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "result": { "enum": [ "running", "refused", "failed", "unclear" ] },
+     "words": { "type": "string", "format": "text", "description": "the exact answer of the host" }
+    }
+   },
+   "example": { "workId": "check-guide", "result": "running", "words": "Agent started." },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "loaded": {
+   "about": "Notes which files the helper read.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "files" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [ "path", "sha256" ],
+       "properties": {
+        "path": { "type": "string", "format": "text" },
+        "sha256": { "type": "string", "format": "text", "description": "the SHA-256 that the helper gave for the file" }
+       },
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "example": { "workId": "check-guide", "files": [ { "path": "roles/qa.md", "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" } ] },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "returned": {
+   "about": "Takes in the result of the helper.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "executor", "observed", "result", "evidence", "limits", "gaps" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "executor": { "type": "string", "format": "text" },
+     "observed": {
+      "type": "object",
+      "required": [ "model", "effort" ],
+      "properties": {
+       "model": { "type": "string", "format": "text", "description": "the model, or \"unknown\"" },
+       "effort": { "type": "string", "format": "text", "description": "the effort, or \"unknown\"" }
+      },
+      "additionalProperties": true
+     },
+     "result": { "type": "string", "format": "text", "description": "the result in words, or \"abandoned\"" },
+     "evidence": { "type": "array", "items": { "type": "string", "format": "text" } },
+     "limits": { "type": "array", "items": { "type": "string", "format": "text" } },
+     "gaps": { "type": "array", "items": { "type": "string", "format": "text" } }
+    }
+   },
+   "example": {
+    "workId": "check-guide",
+    "executor": "agent-3",
+    "observed": { "model": "unknown", "effort": "unknown" },
+    "result": "The guide is right.",
+    "evidence": [ "docs/findings.md" ],
+    "limits": [],
+    "gaps": []
+   },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "spent": {
+   "about": "Notes the tokens used so far.",
+   "input": {
+    "type": "object",
+    "required": [ "workId", "step", "used", "done", "all" ],
+    "properties": {
+     "workId": { "type": "string", "format": "id" },
+     "step": { "type": "string", "format": "word" },
+     "used": { "type": "integer", "minimum": 0 },
+     "done": { "type": "integer", "minimum": 0 },
+     "all": { "type": "integer", "minimum": 1 }
+    }
+   },
+   "example": { "workId": "check-guide", "step": "read", "used": 1200, "done": 1, "all": 3 },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  },
+  "status": {
+   "about": "Shows the open work, or one. Works without a file too.",
+   "input": { "type": "object", "required": [], "properties": { "workId": { "type": "string", "format": "id" } } },
+   "example": { "workId": "check-guide" },
+   "elsewhere": {
+    "me": "the station that --station names",
+    "owner": "the station that --station names",
+    "address": "the station that --station names",
+    "dir": "the program itself",
+    "now": "the program itself",
+    "root": "the folder in which the command runs",
+    "roles": ".cadence/units.json",
+    "catalog": ".cadence/units.json",
+    "binding": ".cadence/units.json",
+    "tools": ".cadence/units.json",
+    "effects": ".cadence/units.json"
+   }
+  }
+ }
+}

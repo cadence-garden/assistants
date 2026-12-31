@@ -1,0 +1,201 @@
+'use strict';
+// One contract for every block, that is every program an assistant calls with a config. The handler for Node.js;
+// cadence_block.py is the same for Python, and the command `block` for a shell. tests/block-cases.json holds the exact
+// answers that all three have to give. A change here is a change in all of them.
+//
+// A block brings one description, a JSON file:
+//   {"block": "<how it is called>", "definitions": {...}, "operations": {"<name>": {"about", "input", "example", "elsewhere"}}}
+// `input` is JSON Schema, only the words below. A record is closed: a field that is not described is a fault, unless
+// `additionalProperties` is true. `description` says in words what is expected. A field with `writeOnly` is never shown.
+// `elsewhere` names values that never stand in the input, each with the place where it comes from.
+// From the description come the check, the refusal with its example, and the empty template.
+const fs = require('node:fs');
+
+const WORDS = ['$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minItems', 'maxItems', 'items', 'properties', 'required', 'additionalProperties', 'allOf', 'description', 'writeOnly'];
+const TYPES = ['string', 'integer', 'number', 'boolean', 'object', 'array', 'null'];
+const BLANK = /^[\s\u0085\ufeff\u001c-\u001f]*$/;
+const FORMATS = {
+  text: {says: 'a text', fits: v => !BLANK.test(v)},
+  line: {says: 'a text in one line', fits: v => !BLANK.test(v) && !/[\u0000-\u001f\u007f]/.test(v)},
+  word: {says: 'one word without blanks', fits: v => v !== '' && !/[\s\u0085\ufeff\u001c-\u001f]/.test(v)},
+  id: {says: 'an ID: small letters, digits and hyphens, at most 80 signs', fits: v => /^[a-z0-9][a-z0-9-]{0,79}$/.test(v)},
+  sha256: {says: 'a SHA-256: 64 signs from 0 to 9 and a to f', fits: v => /^[0-9a-f]{64}$/.test(v)},
+  time: {says: 'a UTC time such as 2026-12-31T10:00:00.000Z', fits: v => /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v},
+};
+const SHOWN = 100; // more signs of a value are not shown
+const INPUT = '(input)', FILE = '(file)', NOTHING = 'nothing';
+
+const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const has = (v, name) => Object.prototype.hasOwnProperty.call(v, name);
+const typeOf = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? (Number.isSafeInteger(v) ? 'integer' : 'number') : typeof v;
+const below = (field, name) => field === INPUT ? name : `${field}.${name}`;
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+
+// What stood there, short enough for an answer. Records and lists are named, not repeated.
+function show(value, schema = {}) {
+  if (schema.writeOnly) return '(not shown)';
+  const type = typeOf(value);
+  if (type === 'object') { const names = Object.keys(value).sort(); return names.length ? cut(`a record with ${names.join(', ')}`) : 'an empty record'; }
+  if (type === 'array') return value.length ? `a list of ${value.length}` : 'an empty list';
+  if (type === 'number') return Math.abs(value) > Number.MAX_SAFE_INTEGER ? 'a very large number' : /^-?[0-9]+\.[0-9]{1,4}$/.test(String(value)) ? String(value) : 'a number that is not whole';
+  return type === 'string' ? JSON.stringify(cut(value)) : JSON.stringify(value);
+}
+const cut = words => { const signs = [...words]; return signs.length > SHOWN ? signs.slice(0, SHOWN).join('') + '…' : words; };
+
+const listOf = v => v === undefined ? [] : Array.isArray(v) ? v : [v];
+function range({minimum, maximum}) {
+  return (minimum === undefined ? '' : ` from ${minimum}`) + (maximum === undefined ? '' : ` ${minimum === undefined ? 'up ' : ''}to ${maximum}`);
+}
+function length({minItems, maxItems}) {
+  if (maxItems === 0) return 'an empty list';
+  return 'a list' + (minItems ? ` with at least ${many(minItems, 'entry', 'entries')}` : '') + (maxItems === undefined ? '' : `${minItems ? ' and' : ' with'} at most ${many(maxItems, 'entry', 'entries')}`);
+}
+// The words for what a description expects.
+function expected(s) {
+  if (s.description) return s.description;
+  if (has(s, 'const')) return JSON.stringify(s.const);
+  if (s.enum) return `one of ${s.enum.map(v => JSON.stringify(v)).join(', ')}`;
+  return listOf(s.type).map(type => ({
+    string: s.format ? FORMATS[s.format].says : 'a text, which may be empty', integer: 'a whole number' + range(s), number: 'a number' + range(s), boolean: 'true or false',
+    object: s.additionalProperties || !s.properties ? 'a record' : `a record with ${Object.keys(s.properties).join(', ')}`, array: length(s), null: 'null',
+  })[type]).join(' or ') || 'any value';
+}
+const placeholder = s => `<${expected(s)}>`;
+
+// The described field that a wrong name was probably meant to be, among those that are not there.
+function meant(name, names) {
+  const plain = v => v.toLowerCase().replace(/[^a-z0-9]/g, ''), a = plain(name);
+  const [best] = names.map((other, i) => ({other, i, far: distance(a, plain(other))})).sort((x, y) => x.far - y.far || x.i - y.i);
+  return best && best.far <= (a.length > 4 ? 2 : a.length > 2 ? 1 : 0) ? best.other : null;
+}
+function distance(a, b) {
+  let row = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+function createBlock(description) {
+  const {block: name, definitions = {}, operations} = description;
+  const real = s => { while (s && s.$ref) { const {$ref, ...more} = s; s = {...definitions[$ref.slice('#/definitions/'.length)], ...more}; } return s; };
+
+  // All faults of a value, in the order of the description.
+  function check(schema, value, field = INPUT, elsewhere = {}) {
+    const s = real(schema), type = typeOf(value), types = listOf(s.type);
+    const fault = (kind, words = expected(s)) => [{field, kind, found: show(value, s), expected: words}];
+    if (value === placeholder(s)) return fault('value', `the placeholder replaced by ${expected(s)}`);
+    if (types.length && !types.includes(type) && !(type === 'integer' && types.includes('number'))) return fault('type');
+    if (has(s, 'const') && JSON.stringify(value) !== JSON.stringify(s.const)) return fault('value');
+    if (s.enum && !s.enum.some(v => v === value)) return fault('value');
+    if (type === 'string' && s.format && !FORMATS[s.format].fits(value)) return fault('value');
+    if ((type === 'integer' || type === 'number') && (value < s.minimum || value > s.maximum)) return fault('value');
+    if (type === 'array') return value.length < s.minItems || value.length > s.maxItems ? fault('value') : s.items ? value.flatMap((one, i) => check(s.items, one, `${field}[${i}]`)) : [];
+    return type === 'object' && s.properties ? checkRecord(s, value, field, elsewhere) : [];
+  }
+
+  function checkRecord(s, value, field, elsewhere) {
+    const names = Object.keys(s.properties), faults = [];
+    for (const one of names) {
+      if (has(value, one)) faults.push(...check(s.properties[one], value[one], below(field, one)));
+      else if ((s.required || []).includes(one)) faults.push({field: below(field, one), kind: 'missing', found: NOTHING, expected: expected(real(s.properties[one]))});
+    }
+    if (!s.additionalProperties) for (const one of Object.keys(value).filter(one => !names.includes(one)).sort()) {
+      const other = meant(one, names.filter(known => !has(value, known)));
+      faults.push({field: below(field, one), kind: 'unknown', found: show(value[one]), expected: has(elsewhere, one) ? `not here: it comes from ${elsewhere[one]}` : 'no such field' + (other ? `; did you mean ${other}?` : '')});
+    }
+    for (const {if: when, then} of s.allOf || []) {
+      const on = Object.keys(when.properties);
+      if (!on.every(one => has(value, one) && !check(when.properties[one], value[one]).length)) continue;
+      const because = ', because ' + on.map(one => `${one} is ${show(value[one], real(s.properties[one]))}`).join(' and ');
+      for (const [one, sub] of Object.entries(then.properties || {})) {
+        const at = below(field, one), wrong = {field: at, kind: 'conflict'};
+        if (faults.some(({field: known}) => known === at || known.startsWith(at + '.') || known.startsWith(at + '['))) continue;
+        if (!has(value, one)) { if ((then.required || []).includes(one)) faults.push({...wrong, found: NOTHING, expected: expected(real(sub)) + because}); }
+        else if (sub === false) faults.push({...wrong, found: show(value[one], real(s.properties[one])), expected: 'no such field' + because});
+        else faults.push(...check(sub, value[one], at).map(found => ({...found, kind: 'conflict', expected: found.expected + because})));
+      }
+    }
+    return faults;
+  }
+
+  const operation = op => { if (!has(operations, op)) throw Error(`${name}: the description has no operation ${op}`); return operations[op]; };
+  const said = ({field, found, expected: words}) => `${field}: ${found === NOTHING ? 'missing' : found}, expected ${words}`;
+
+  return Object.freeze({
+    name, operations: Object.keys(operations), about: op => operation(op).about, example: op => operation(op).example ?? null,
+    check: (op, input) => check(operation(op).input, input, INPUT, operation(op).elsewhere),
+    // The one form of a refusal. `op` is null where no operation is known.
+    refusal: (op, faults, example = op === null ? null : operation(op).example ?? null) => ({ok: false, error: `${name}${op === null ? '' : ' ' + op}: ${many(faults.length, 'fault', 'faults')}. ${faults.map(said).join('; ')}`, faults, example}),
+    // What only the block itself can know. `words` is one sentence, `field` the place in the input or null.
+    state(op, words, {field = null, input} = {}) {
+      let value = input, s = op !== null && has(operations, op) ? real(operations[op].input) : undefined, found = field === null ? null : NOTHING;
+      for (const part of field === null ? [] : field.match(/[^.[\]]+/g)) {
+        value = value !== null && typeof value === 'object' && has(value, part) ? value[part] : undefined;
+        s = s && real(Array.isArray(s.items) ? undefined : /^[0-9]+$/.test(part) ? s.items : s.properties?.[part]);
+      }
+      if (field !== null && value !== undefined) found = show(value, s);
+      return {ok: false, error: words, faults: [{field, kind: 'state', found, expected: words}], example: op !== null && has(operations, op) ? operations[op].example ?? null : null};
+    },
+    // The empty form: each field says what belongs there. What the program knows already is filled in.
+    template: (op, known = {}) => ({...blank(operation(op).input), ...known}),
+    // The input from its file: {input} or {faults}.
+    read(file) {
+      let text;
+      const wrong = (kind, found, words) => ({faults: [{field: FILE, kind, found, expected: words}]});
+      if (file === null || file === undefined) return wrong('missing', NOTHING, 'the path of a JSON file');
+      try { text = fs.readFileSync(file, 'utf8'); } catch { return wrong('value', show(String(file)), 'the path of a JSON file that can be read'); }
+      try { return {input: JSON.parse(text.replace(/^\ufeff/, ''))}; } catch { return wrong('type', `${show(String(file))}, which is no JSON`, 'a file with one JSON record'); }
+    },
+  });
+
+  function blank(schema) {
+    const s = real(schema), [type] = listOf(s.type);
+    if (has(s, 'const')) return s.const;
+    if (type === 'object' && s.properties) return Object.fromEntries(Object.entries(s.properties).map(([one, sub]) => [one, blank(sub)]));
+    if (type === 'array' && s.items && s.maxItems !== 0) return [blank(s.items)];
+    return placeholder(s);
+  }
+}
+
+// A fault of the description itself: the programmer's, never the caller's.
+function checkDescription(description) {
+  const wrong = (where, words) => { throw Error(`description of ${description?.block ?? 'a block'}: ${where}: ${words}`); };
+  if (!record(description) || typeof description.block !== 'string' || !record(description.operations)) wrong('(whole)', 'block and operations are needed');
+  const {definitions = {}, operations} = description;
+  const walk = (s, where, part = false) => {
+    if (!record(s)) wrong(where, 'not a record');
+    for (const word of Object.keys(s)) if (!WORDS.includes(word)) wrong(where, `unknown word ${word}`);
+    if (s.$ref !== undefined && !has(definitions, String(s.$ref).slice('#/definitions/'.length))) wrong(where, `unknown definition ${s.$ref}`);
+    for (const type of listOf(s.type)) if (!TYPES.includes(type)) wrong(where, `unknown type ${type}`);
+    if (s.format !== undefined && !has(FORMATS, s.format)) wrong(where, `unknown format ${s.format}`);
+    if (!part && !s.type && !s.$ref && !has(s, 'const') && !s.enum && !s.description) wrong(where, 'says nothing about the value');
+    for (const one of s.required || []) if (!has(s.properties || {}, one)) wrong(where, `required ${one} is not described`);
+    for (const [one, sub] of Object.entries(s.properties || {})) walk(sub, `${where}.${one}`);
+    if (s.items) walk(s.items, `${where}[]`);
+    for (const rule of s.allOf || []) {
+      if (!record(rule) || Object.keys(rule).sort().join() !== 'if,then' || !record(rule.if.properties) || !record(rule.then)) wrong(where, 'each entry of allOf is one if and one then with properties');
+      for (const [one, sub] of [...Object.entries(rule.if.properties), ...Object.entries(rule.then.properties || {})]) {
+        if (!has(s.properties || {}, one)) wrong(where, `allOf names ${one}, which is not described`);
+        if (sub !== false) walk(sub, `${where}.${one}`, true);
+      }
+      for (const one of rule.then.required || []) if (!has(rule.then.properties || {}, one)) wrong(where, `allOf requires ${one} without describing it`);
+    }
+  };
+  for (const [one, s] of Object.entries(definitions)) walk(s, one);
+  const block = createBlock(description);
+  for (const [op, {about, input, example}] of Object.entries(operations)) {
+    if (typeof about !== 'string') wrong(op, 'about is needed');
+    if (input === undefined || input === null) continue; // an operation without an input
+    walk(input, op);
+    const [fault] = block.check(op, example);
+    if (fault) wrong(op, `its own example does not pass: ${fault.field}, expected ${fault.expected}`);
+  }
+  return block;
+}
+
+// describe(<description or its file>): the block, with check, refusal, state, template, example and read.
+const describe = from => checkDescription(typeof from === 'string' ? JSON.parse(fs.readFileSync(from, 'utf8')) : from);
+module.exports = {describe, show, INPUT, FILE};

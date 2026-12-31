@@ -111,7 +111,9 @@ function runPython(script, args = [], options = {}) {
     process.stderr.write(`${found.problem}\nInstall:\n${found.install.map(s => '  - ' + s).join('\n')}\n`);
     return 127;
   }
-  const r = spawnSync(found.argv[0], [...found.argv.slice(1), script, ...args], {stdio: 'inherit', windowsHide: true});
+  // The script finds the handler for blocks by its name: import cadence_block.
+  const env = {...process.env, PYTHONPATH: [path.join(__dirname, 'block'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter), PYTHONDONTWRITEBYTECODE: '1'};
+  const r = spawnSync(found.argv[0], [...found.argv.slice(1), script, ...args], {stdio: 'inherit', windowsHide: true, env});
   if (r.error) { process.stderr.write(`Could not run ${found.command}: ${r.error.message}\n`); return 127; }
   return r.status === null ? 1 : r.status;
 }

@@ -54,7 +54,8 @@ by its own rules, without this call.
 
 When the answer arrives, load `question.receive`.
 
-After an error nothing was saved: correct what it names and call again. Never write a
+After an error nothing was saved: it names every fault and shows a right example. Correct
+them and call again. `--template` in place of the file prints the empty form. Never write a
 message by hand.
 
 `cancel` takes back your own question: `requestId`, `reason`. `status`, without a file,

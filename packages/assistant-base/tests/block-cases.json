@@ -1,0 +1,355 @@
+{
+ "about": "What every handler for blocks has to answer, to the letter: lib/block/block.cjs, lib/block/cadence_block.py and the command `block`. Written from the contract, not from their output.",
+ "description": {
+  "block": "sample",
+  "definitions": {
+   "holder": {
+    "type": "object",
+    "required": [ "step", "place" ],
+    "properties": { "step": { "type": "string", "format": "text" }, "place": { "type": "string", "format": "text", "description": "the place of the work" } }
+   }
+  },
+  "operations": {
+   "order": {
+    "about": "Takes an order.",
+    "input": {
+     "type": "object",
+     "required": [ "id", "kind", "count", "tags", "note", "holder" ],
+     "properties": {
+      "id": { "type": "string", "format": "id" },
+      "kind": { "enum": [ "fact", "choice" ] },
+      "count": { "type": "integer", "minimum": 1, "maximum": 9 },
+      "tags": { "type": "array", "items": { "type": "string", "format": "text" }, "maxItems": 3 },
+      "note": { "type": [ "string", "null" ], "format": "text" },
+      "holder": { "$ref": "#/definitions/holder" },
+      "options": {
+       "type": "array",
+       "minItems": 1,
+       "items": { "type": "object", "required": [ "name" ], "properties": { "name": { "type": "string", "format": "line" }, "sure": { "type": "boolean" } } }
+      },
+      "token": { "type": "string", "format": "word", "writeOnly": true },
+      "at": { "type": "string", "format": "time" },
+      "sum": { "type": "string", "format": "sha256" },
+      "free": { "type": "object", "additionalProperties": true },
+      "share": { "type": "number", "minimum": 0, "maximum": 1 }
+     },
+     "allOf": [
+      {
+       "if": { "properties": { "kind": { "const": "choice" } } },
+       "then": { "required": [ "options" ], "properties": { "options": { "type": "array", "minItems": 2 } } }
+      },
+      { "if": { "properties": { "kind": { "const": "fact" } } }, "then": { "properties": { "options": false } } }
+     ]
+    },
+    "example": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+    "elsewhere": { "sender": "the option --sender" }
+   },
+   "list": { "about": "Lists all.", "input": null }
+  }
+ },
+ "cases": [
+  {
+   "name": "right: the example",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": []
+  },
+  {
+   "name": "right: every field, the other kind",
+   "input": {
+    "id": "o-1",
+    "kind": "choice",
+    "count": 2,
+    "tags": [ "new" ],
+    "note": "soon",
+    "holder": { "step": "write", "place": "docs/a.md" },
+    "options": [ { "name": "a" }, { "name": "b", "sure": true } ],
+    "token": "abc",
+    "at": "2026-12-31T10:00:00.000Z",
+    "sum": "0000000000000000000000000000000000000000000000000000000000000000",
+    "free": { "x": [ 1 ] },
+    "share": 0.5
+   },
+   "faults": []
+  },
+  {
+   "name": "right: the ends of a range, an empty list, a whole number where any number may stand",
+   "input": { "id": "o-1", "kind": "fact", "count": 9, "tags": [], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "share": 1 },
+   "faults": []
+  },
+  {
+   "name": "a field is missing",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null },
+   "faults": [ { "field": "holder", "kind": "missing", "found": "nothing", "expected": "a record with step, place" } ]
+  },
+  {
+   "name": "a field inside a record is missing",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write" } },
+   "faults": [ { "field": "holder.place", "kind": "missing", "found": "nothing", "expected": "the place of the work" } ]
+  },
+  {
+   "name": "a wrong name, close to a right one",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "holder": { "step": "write", "place": "docs/a.md" }, "Note": null },
+   "faults": [
+    { "field": "note", "kind": "missing", "found": "nothing", "expected": "a text or null" },
+    { "field": "Note", "kind": "unknown", "found": "null", "expected": "no such field; did you mean note?" }
+   ]
+  },
+  {
+   "name": "a wrong name, close to nothing",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "colour": "red" },
+   "faults": [ { "field": "colour", "kind": "unknown", "found": "\"red\"", "expected": "no such field" } ]
+  },
+  {
+   "name": "a value that comes from another place",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "sender": "me" },
+   "faults": [ { "field": "sender", "kind": "unknown", "found": "\"me\"", "expected": "not here: it comes from the option --sender" } ]
+  },
+  {
+   "name": "a text instead of a number",
+   "input": { "id": "o-1", "kind": "fact", "count": "2", "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "type", "found": "\"2\"", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "a number that is not whole",
+   "input": { "id": "o-1", "kind": "fact", "count": 1.5, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "type", "found": "1.5", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "true instead of a number",
+   "input": { "id": "o-1", "kind": "fact", "count": true, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "type", "found": "true", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "null where nothing may be empty",
+   "input": { "id": null, "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "id", "kind": "type", "found": "null", "expected": "an ID: small letters, digits and hyphens, at most 80 signs" } ]
+  },
+  {
+   "name": "a record instead of a list",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": { "b": 1, "a": 2 }, "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "tags", "kind": "type", "found": "a record with a, b", "expected": "a list with at most 3 entries" } ]
+  },
+  {
+   "name": "a list instead of a record",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": [ "write" ] },
+   "faults": [ { "field": "holder", "kind": "type", "found": "a list of 1", "expected": "a record with step, place" } ]
+  },
+  {
+   "name": "the whole input is a list",
+   "input": [ { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } } ],
+   "faults": [
+    { "field": "(input)", "kind": "type", "found": "a list of 1", "expected": "a record with id, kind, count, tags, note, holder, options, token, at, sum, free, share" }
+   ]
+  },
+  {
+   "name": "too small",
+   "input": { "id": "o-1", "kind": "fact", "count": 0, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "value", "found": "0", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "too large",
+   "input": { "id": "o-1", "kind": "fact", "count": 10, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "value", "found": "10", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "too many entries",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "a", "b", "c", "d" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "tags", "kind": "value", "found": "a list of 4", "expected": "a list with at most 3 entries" } ]
+  },
+  {
+   "name": "a word that is not offered",
+   "input": { "id": "o-1", "kind": "facts", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "kind", "kind": "value", "found": "\"facts\"", "expected": "one of \"fact\", \"choice\"" } ]
+  },
+  {
+   "name": "a text of blanks",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": " \n ", "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "note", "kind": "value", "found": "\" \\n \"", "expected": "a text or null" } ]
+  },
+  {
+   "name": "an ID with a capital, and one with a line end",
+   "input": { "id": "O-1\n", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "id", "kind": "value", "found": "\"O-1\\n\"", "expected": "an ID: small letters, digits and hyphens, at most 80 signs" } ]
+  },
+  {
+   "name": "two lines where one is allowed",
+   "input": {
+    "id": "o-1",
+    "kind": "choice",
+    "count": 2,
+    "tags": [ "new" ],
+    "note": null,
+    "holder": { "step": "write", "place": "docs/a.md" },
+    "options": [ { "name": "a\nb" }, { "name": "c" } ]
+   },
+   "faults": [ { "field": "options[0].name", "kind": "value", "found": "\"a\\nb\"", "expected": "a text in one line" } ]
+  },
+  {
+   "name": "a day that does not exist",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "at": "2026-02-30T10:00:00.000Z" },
+   "faults": [ { "field": "at", "kind": "value", "found": "\"2026-02-30T10:00:00.000Z\"", "expected": "a UTC time such as 2026-12-31T10:00:00.000Z" } ]
+  },
+  {
+   "name": "a sum that is too short",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "sum": "abc" },
+   "faults": [ { "field": "sum", "kind": "value", "found": "\"abc\"", "expected": "a SHA-256: 64 signs from 0 to 9 and a to f" } ]
+  },
+  {
+   "name": "a private value is not shown",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "token": "two words" },
+   "faults": [ { "field": "token", "kind": "value", "found": "(not shown)", "expected": "one word without blanks" } ]
+  },
+  {
+   "name": "a long value is cut",
+   "input": {
+    "id": "o-1",
+    "kind": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "count": 2,
+    "tags": [ "new" ],
+    "note": null,
+    "holder": { "step": "write", "place": "docs/a.md" }
+   },
+   "faults": [
+    {
+     "field": "kind",
+     "kind": "value",
+     "found": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\"",
+     "expected": "one of \"fact\", \"choice\""
+    }
+   ]
+  },
+  {
+   "name": "signs outside the usual letters are counted whole",
+   "input": {
+    "id": "o-1",
+    "kind": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "count": 2,
+    "tags": [ "new" ],
+    "note": null,
+    "holder": { "step": "write", "place": "docs/a.md" }
+   },
+   "faults": [
+    {
+     "field": "kind",
+     "kind": "value",
+     "found": "\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…\"",
+     "expected": "one of \"fact\", \"choice\""
+    }
+   ]
+  },
+  {
+   "name": "a very large number",
+   "input": { "id": "o-1", "kind": "fact", "count": 100000000000000000000, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "count", "kind": "type", "found": "a very large number", "expected": "a whole number from 1 to 9" } ]
+  },
+  {
+   "name": "a placeholder of the empty form is left",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": "<a text or null>", "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "note", "kind": "value", "found": "\"<a text or null>\"", "expected": "the placeholder replaced by a text or null" } ]
+  },
+  {
+   "name": "two fields contradict each other: one is needed",
+   "input": { "id": "o-1", "kind": "choice", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "options", "kind": "conflict", "found": "nothing", "expected": "a list with at least 2 entries, because kind is \"choice\"" } ]
+  },
+  {
+   "name": "two fields contradict each other: too few",
+   "input": { "id": "o-1", "kind": "choice", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "options": [ { "name": "a" } ] },
+   "faults": [ { "field": "options", "kind": "conflict", "found": "a list of 1", "expected": "a list with at least 2 entries, because kind is \"choice\"" } ]
+  },
+  {
+   "name": "two fields contradict each other: one is too many",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "options": [ { "name": "a" } ] },
+   "faults": [ { "field": "options", "kind": "conflict", "found": "a list of 1", "expected": "no such field, because kind is \"fact\"" } ]
+  },
+  {
+   "name": "a fault of its own is not reported again as a contradiction",
+   "input": { "id": "o-1", "kind": "choice", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "options": "a" },
+   "faults": [ { "field": "options", "kind": "type", "found": "\"a\"", "expected": "a list with at least 1 entry" } ]
+  },
+  {
+   "name": "several faults at once, all in one answer",
+   "input": { "id": "o 1", "kind": "choice", "count": 0, "tag": [ "new" ], "note": "", "holder": { "step": 7, "place": "x" }, "options": [ { "nam": "a" }, { "name": "b" } ] },
+   "faults": [
+    { "field": "id", "kind": "value", "found": "\"o 1\"", "expected": "an ID: small letters, digits and hyphens, at most 80 signs" },
+    { "field": "count", "kind": "value", "found": "0", "expected": "a whole number from 1 to 9" },
+    { "field": "tags", "kind": "missing", "found": "nothing", "expected": "a list with at most 3 entries" },
+    { "field": "note", "kind": "value", "found": "\"\"", "expected": "a text or null" },
+    { "field": "holder.step", "kind": "type", "found": "7", "expected": "a text" },
+    { "field": "options[0].name", "kind": "missing", "found": "nothing", "expected": "a text in one line" },
+    { "field": "options[0].nam", "kind": "unknown", "found": "\"a\"", "expected": "no such field; did you mean name?" },
+    { "field": "tag", "kind": "unknown", "found": "a list of 1", "expected": "no such field; did you mean tags?" }
+   ]
+  }
+ ],
+ "refusal": {
+  "input": { "id": "o-1", "kind": "fact", "count": "2", "tags": [ "new" ], "holder": { "step": "write", "place": "docs/a.md" } },
+  "answer": {
+   "ok": false,
+   "error": "sample order: 2 faults. count: \"2\", expected a whole number from 1 to 9; note: missing, expected a text or null",
+   "faults": [
+    { "field": "count", "kind": "type", "found": "\"2\"", "expected": "a whole number from 1 to 9" },
+    { "field": "note", "kind": "missing", "found": "nothing", "expected": "a text or null" }
+   ],
+   "example": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } }
+  }
+ },
+ "state": {
+  "words": "o-1: this number is already used",
+  "field": "holder.step",
+  "answer": {
+   "ok": false,
+   "error": "o-1: this number is already used",
+   "faults": [ { "field": "holder.step", "kind": "state", "found": "\"write\"", "expected": "o-1: this number is already used" } ],
+   "example": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } }
+  }
+ },
+ "template": {
+  "id": "<an ID: small letters, digits and hyphens, at most 80 signs>",
+  "kind": "<one of \"fact\", \"choice\">",
+  "count": "<a whole number from 1 to 9>",
+  "tags": [ "<a text>" ],
+  "note": "<a text or null>",
+  "holder": { "step": "<a text>", "place": "<the place of the work>" },
+  "options": [ { "name": "<a text in one line>", "sure": "<true or false>" } ],
+  "token": "<one word without blanks>",
+  "at": "<a UTC time such as 2026-12-31T10:00:00.000Z>",
+  "sum": "<a SHA-256: 64 signs from 0 to 9 and a to f>",
+  "free": "<a record>",
+  "share": "<a number from 0 to 1>"
+ },
+ "files": [
+  {
+   "name": "no such file",
+   "text": null,
+   "faults": [ { "field": "(file)", "kind": "value", "found": "\"input.json\"", "expected": "the path of a JSON file that can be read" } ]
+  },
+  {
+   "name": "cut off",
+   "text": "{\"id\":",
+   "faults": [ { "field": "(file)", "kind": "type", "found": "\"input.json\", which is no JSON", "expected": "a file with one JSON record" } ]
+  },
+  {
+   "name": "a word that only some readers take",
+   "text": "{\"id\": NaN}",
+   "faults": [ { "field": "(file)", "kind": "type", "found": "\"input.json\", which is no JSON", "expected": "a file with one JSON record" } ]
+  }
+ ],
+ "brokenDescriptions": [
+  {
+   "name": "an unknown word",
+   "change": { "input": { "type": "object", "properties": { "a": { "type": "string", "minLength": 1 } } }, "example": {} },
+   "error": "description of sample: order.a: unknown word minLength"
+  },
+  {
+   "name": "a required field that is not described",
+   "change": { "input": { "type": "object", "required": [ "b" ], "properties": { "a": { "type": "string" } } }, "example": {} },
+   "error": "description of sample: order: required b is not described"
+  },
+  {
+   "name": "the example does not pass",
+   "change": { "example": { "id": "o-1", "kind": "fact", "count": 0, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } } },
+   "error": "description of sample: order: its own example does not pass: count, expected a whole number from 1 to 9"
+  }
+ ]
+}
