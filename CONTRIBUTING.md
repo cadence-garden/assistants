@@ -31,8 +31,9 @@ CI runs these tests on Linux and Windows. It also checks
 identity, licences, checksums and the packed content, and tries the Gardener in a
 fresh project, alone and with Agentic Scrum (see `.github/workflows/ci.yml`). You need to run
 nothing on your own computer: CI runs every test of this repository, also the slow ones. A pull
-request runs the jobs that its changes touch, and the page of the run names what is left out;
-`main` runs everything (`scripts/ci-plan.cjs`). The required jobs always run; `test-windows` and `scrum`
+request runs the tests of the packages that it changes, not of all that depend on them: they get a new
+version only by a change of their own. Who names an exact version, such as the Gardener with Assistant Base, is
+tested too. The page of the run names what is left out; `main` runs everything (`scripts/ci-plan.cjs`). The required jobs always run; `test-windows` and `scrum`
 stand for the jobs that may be left out (`scripts/ci-gate.cjs`).
 
 A change that needs both repositories uses the same branch name in each of them; CI then tries

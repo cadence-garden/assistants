@@ -1,7 +1,8 @@
 'use strict';
 // Run from the root of either repository, on a clean CI checkout.
 // --scrum: the current folder is the repository of Agentic Scrum, already built (npm run build), with this one checked out in it or around it.
-// --scrum --composition: CADENCE_SMOKE_PART, such as 2/4, takes only that part of the smoke test files.
+// --scrum --composition: CADENCE_SMOKE_PART, such as 2/4, takes only that part of the smoke test files;
+//   CADENCE_SMOKE_PROCESS=false leaves out the smoke tests of Agentic Scrum itself: they belong to its own repository, and to main here.
 // --scrum --complete: only the full form of the test of complete answers; CADENCE_COMPLETE_PART names the part.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -64,7 +65,7 @@ if (!composition) {
   execFileSync(process.execPath, [path.join(agentic, 'scripts/compose-check.cjs'), garden], {stdio: 'inherit'});
   // Each file belongs to exactly one part, so all parts together are the whole.
   const [part, parts] = smokePart(process.env.CADENCE_SMOKE_PART);
-  const files = [gardener, agentic].flatMap(cwd => fs.readdirSync(path.join(cwd, 'tests/smoke')).filter(f => f.endsWith('.test.cjs')).sort().map(file => ({cwd, file: 'tests/smoke/' + file})));
+  const files = (process.env.CADENCE_SMOKE_PROCESS === 'false' ? [gardener] : [gardener, agentic]).flatMap(cwd => fs.readdirSync(path.join(cwd, 'tests/smoke')).filter(f => f.endsWith('.test.cjs')).sort().map(file => ({cwd, file: 'tests/smoke/' + file})));
   const mine = files.filter((_, i) => i % parts === part - 1);
   assert(mine.length, `part ${part} of ${parts} has no test file`);
   for (const cwd of [gardener, agentic]) {

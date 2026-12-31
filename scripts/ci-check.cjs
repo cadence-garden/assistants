@@ -86,7 +86,9 @@ function check() {
   const run = (cwd, ...args) => execFileSync(process.execPath, args, {cwd, stdio: 'inherit'});
   run(root, 'scripts/licence-check.cjs');
   run(root, 'scripts/build-professions.cjs', '--check');
-  for (const name of names) {
+  // In a pull request only the changed packages are packed (CADENCE_PACKAGES, a JSON list from ci-plan.cjs); before a release all.
+  const chosen = process.env.CADENCE_PACKAGES ? JSON.parse(process.env.CADENCE_PACKAGES) : names;
+  for (const name of names.filter(name => chosen.includes(name))) {
     console.log('Checking ' + name);
     run(root, 'scripts/licence-check.cjs', folder(name));
     if (templates.includes(name)) { templateContent(name); continue; }

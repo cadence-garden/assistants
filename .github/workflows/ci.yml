@@ -9,7 +9,7 @@ env:
   CADENCE_REQUIRE_BASE: '1'
 
 jobs:
-  # A pull request runs the jobs that its changes touch; main runs all. If this job fails, all of them run.
+  # A pull request runs the jobs that its changes touch, and in them the packages that it changes; main runs all. If this job fails, all of them run.
   # The rule of main asks for test, composition, test-windows and scrum. These four always run; the last two
   # stand for the jobs that the plan may leave out.
   plan:
@@ -24,6 +24,7 @@ jobs:
       complete-answers: ${{ steps.plan.outputs.complete-answers }}
       new-project: ${{ steps.plan.outputs.new-project }}
       release-rehearsal: ${{ steps.plan.outputs.release-rehearsal }}
+      process: ${{ steps.plan.outputs.process }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -61,16 +62,34 @@ jobs:
         run: |
           node scripts/identity-check.cjs --full
           node scripts/english-only.cjs
+      - name: Choose the packages
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CADENCE_PLAN_QUIET: '1'
+        run: |
+          if [ -n "$BASE" ]; then node scripts/ci-plan.cjs since "$BASE"; else node scripts/ci-plan.cjs all; fi
       - name: Check package pins, licences, manifests and packed content
+        env:
+          CADENCE_PACKAGES: ${{ steps.plan.outputs.packages }}
         run: node scripts/ci-check.cjs
       - name: Install dependencies from the packed sources
         run: node scripts/ci-prepare.cjs
       - run: npm test
+        env:
+          CADENCE_TESTS: ${{ steps.plan.outputs.tests }}
 
+  # In parts side by side: each package with tests, the rest of the repository, and the sets of Assistant Base. The plan
+  # names the parts; without its answer one part does everything.
   windows:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.windows != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows || '["all"]') }}
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       # The default TEMP holds a short name (RUNNER~1), and tests compare full paths. The folder is on C:,
       # because only that volume makes short names, and one test is about them.
@@ -89,10 +108,11 @@ jobs:
           node-version: 22
       - run: python -m pip install --disable-pip-version-check pyyaml==6.0.3
       - name: Install dependencies from the packed sources
+        if: ${{ !startsWith(matrix.part, 'sets:') }}
         run: node scripts/ci-prepare.cjs
-      - run: npm test
-      # Two tests compare the hook with the real starter of Volta. The other steps do not see it: its folder is not in their PATH.
+      # Two tests compare the hook with the real starter of Volta. Only their set needs it.
       - name: Install Volta for the tests that need the real one
+        if: ${{ matrix.part == 'all' || contains(matrix.part, 'shell-signs') }}
         shell: pwsh
         run: |
           $file = Join-Path $env:RUNNER_TEMP 'volta.msi'
@@ -102,8 +122,11 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "msiexec ended with $($setup.ExitCode)" }
           & "$env:ProgramFiles\Volta\volta.exe" install node@22
           if ($LASTEXITCODE -ne 0) { throw 'Volta installed no Node.js' }
-      - run: npm run test:sets
-        working-directory: packages/assistant-base
+      - name: Run the tests of this part
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: npm test -- "$PART"
 
   # The sets of Assistant Base on the other system; the job windows runs them on Windows.
   sets:
@@ -135,10 +158,15 @@ jobs:
       - name: Check Gardener in a fresh garden without extensions
         run: node scripts/ci-prepare.cjs --composition
 
-  # The other half of a change: this repository with Cadence Scrum, and the smoke tests of both.
+  # The other half of a change: this repository with Cadence Scrum, and the smoke tests of the Gardener with it. The tests of
+  # Cadence Scrum itself run on main only. The test files in parts side by side; the number of parts is the length of the list.
   scrum-linux:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.scrum-linux != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -159,16 +187,19 @@ jobs:
         run: npm run build
       - name: Check the installed Scrum team and run both smoke suites
         working-directory: peers/agentic-scrum
+        env:
+          CADENCE_SMOKE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          CADENCE_SMOKE_PROCESS: ${{ needs.plan.outputs.process }}
         run: node ../../scripts/ci-prepare.cjs --scrum --composition
 
-  # The same on Windows, where it takes longest: the test files in parts side by side. The number of parts is the length of the list.
+  # The same on Windows, where it takes longest, so in more parts.
   scrum-windows:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.scrum-windows != 'false' }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -200,6 +231,7 @@ jobs:
         working-directory: peers/agentic-scrum
         env:
           CADENCE_SMOKE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          CADENCE_SMOKE_PROCESS: ${{ needs.plan.outputs.process }}
         run: node ../../scripts/ci-prepare.cjs --scrum --composition
 
   # The full form of the test of complete answers, in parts side by side. The number of parts is the length of the list.
