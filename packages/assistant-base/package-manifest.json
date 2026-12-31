@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "2a0f5904f15f91b7dc894c7a6693eed75e3fc4a48a06c63d19723b15f4247c97"
+      "sha256": "8835558bc5fc2810960bdef66f1f495e9f4cad52e93bcfa3c0672e081b4bc7f9"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -446,7 +446,7 @@
     {
       "path": "agents/base-assistant/modules/cards-and-callbacks.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "731651ac220e0998c927aee07cf7b95856d480f19bc5e66a7f5f0c64df3e3283"
+      "sha256": "50ebb701aed27d32dbe83c09a8fd2682bbf6ad60f1b7051f4561093039d9016d"
     },
     {
       "path": "agents/base-assistant/modules/compute.md",
@@ -646,7 +646,7 @@
     {
       "path": "cadence-patterns/templates/callback-ticket.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "7ab7da7aa4522f2af470fdd74042d5d1120cdd7293b6bb1710215d056db46e5e"
+      "sha256": "1e407958796799dfebbfbbf7cabc2587c5a757a7fae78c484575fbc935fd83df"
     },
     {
       "path": "cadence-patterns/templates/flow.md",
@@ -661,7 +661,7 @@
     {
       "path": "cadence-patterns/templates/request-card.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "952957f2f26cf332c7ecc08b95b9b52a7f8a24c399fb9fc640c17e1f9b102341"
+      "sha256": "6cbda17984e1dc3e2030cfdd916c3a7475f5f6291075c4cc4a2eec5576d7728f"
     },
     {
       "path": "cadence-patterns/templates/skill-card.md",
@@ -881,7 +881,7 @@
     {
       "path": "docs/process/standards/agent-communication.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "7deb17139eddb488a73530fc3140c4815434e3e006d82c7d3878411e4f9aea13"
+      "sha256": "f4b23ff08f32afdf3fc1cb74a7a4fceba21b17d78fa641f56c45f77e7e06c8e6"
     },
     {
       "path": "docs/process/standards/issue-standard.md",

@@ -38,8 +38,9 @@ missing-field results carry the same ID.
 
 ## Channel
 
-Talk to other assistants only with cards (Request card, filled Callback, question card).
-Attach the Callback to every Request that needs a reply; return the filled Callback.
+Assistants talk only with cards (Request card, filled Callback, question card).
+Attach the Callback when a reply is required; return it filled.
+Route: its [flag](../../../docs/process/standards/agent-communication.md#flag).
 
 **Where a question goes.** A question outside your own area goes to the one who started
 you, the parent chat or parent assistant. Whoever gets it answers if it lies in their

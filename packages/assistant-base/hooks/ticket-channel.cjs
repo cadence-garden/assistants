@@ -7,6 +7,8 @@
 //   - a filled Callback (no field still holding its placeholder);
 //   - a question card (JSON with request_id, question and sources_checked, or a "Question card"
 //     with Question and sources_checked fields).
+// A card may carry the row Flag: default (also without the row), status, tasks or stop. A value outside
+// the four is refused; so is status, because a status ticket is the closing text and is never sent.
 // Fields may be table rows or "Label: value" lines: the hook checks what a card carries, not its layout.
 // A Request card whose Request asks a question carries sources_checked.
 // Config (.cadence/hooks/config.json, optional): ticketChannel.tools (default ["SendMessage"]),
@@ -73,8 +75,42 @@ function requestCard(b) {
   return {ok: true, kind: 'request card', replyRequired};
 }
 
+// The flags a ticket carries: rows of two cells that head no table, lines that begin with "Flag:", or the
+// field of a JSON question card. A quoted example in a code fence does not count, nor a table about flags.
+const FLAGS = ['default', 'status', 'tasks', 'stop'];
+const FENCED = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm;
+const RULER = /^\s*\|[\s:|-]+\|\s*$/;
+const plain = v => v.replace(/[`*]/g, '').trim().toLowerCase();
+function flagsOf(body) {
+  let j; try { j = JSON.parse(body); } catch { j = undefined; }
+  if (j && typeof j === 'object') return 'flag' in j ? [plain(String(j.flag ?? ''))] : [];
+  const lines = body.replace(/\r/g, '').replace(FENCED, '').split('\n');
+  return [...new Set(lines.flatMap((line, i) => {
+    const row = /^\s*\|\s*\**Flag\**\s*\|([^|]*)\|\s*$/i.exec(line);
+    const m = row ? !RULER.test(lines[i + 1] || '') && row : /^[\s>*-]*Flag\**\s*:(.*)$/i.exec(line);
+    return m ? [plain(m[1])] : [];
+  }))];
+}
+const FLAG_FORM = `set it to ${FLAGS.map(f => `\`${f}\``).join(', ')}, or leave the row out: that is \`default\``;
+// Why the flags stop this ticket; null when they do not. A status ticket is the closing text of a turn.
+function badFlag(b, flags) {
+  if (flags.length > 1) return `the ticket has several rows \`Flag\` that differ (${flags.map(f => `"${f.slice(0, 40)}"`).join(', ')}); keep one and ${FLAG_FORM}`;
+  const [flag = 'default'] = flags;
+  if (!FLAGS.includes(flag)) return `the row \`Flag\` holds "${flag.slice(0, 40)}"; ${FLAG_FORM}`;
+  if (flag !== 'status') return null;
+  const reply = field(b, 'Reply required'), callback = /^callback\b/i.test(firstLine(b)) || /^#{1,3}\s*Callback\b/m.test(b);
+  const waited = callback || b.startsWith('{') || /^question\b/i.test(firstLine(b)) || (reply ? /^\W*yes\b/i.test(reply) : field(b, 'Callback'));
+  return waited ? 'the row `Flag` says `status`, which is only for a closing text, but somebody waits for this ticket; its flag is `default`, so leave the row out'
+    : 'the row `Flag` says `status`, and a status ticket is not sent: it is your closing text, with From \u2192 to, Flag, Result and Next. If somebody will do something or stop waiting because of it, leave the row out and send it';
+}
+
 function check(body) {
-  const b = String(body || '').trim();
+  const b = String(body || '').trim(), flags = flagsOf(b), why = badFlag(b, flags);
+  if (why) return {ok: false, why};
+  const answer = card(b);
+  return answer.ok && flags.length && flags[0] !== 'default' ? {...answer, flag: flags[0]} : answer;
+}
+function card(b) {
   const q = questionCard(b);
   if (q) return q;
   const head = firstLine(b);
@@ -116,4 +152,4 @@ function main() {
 }
 if (require.main === module) main();
 
-module.exports = {main, decide, check};
+module.exports = {main, decide, check, FLAGS};

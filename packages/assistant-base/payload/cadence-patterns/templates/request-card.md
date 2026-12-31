@@ -2,6 +2,8 @@
 
 **From:** `<caller>` · **To:** `<branch owner>`
 
+An optional row `Flag` says how the ticket travels: see [flag](../../docs/process/standards/agent-communication.md#flag). Without it the ticket is an ordinary one.
+
 ## Intent
 
 `<Why: the state of the world the requester wants. The receiver may replace the how when it breaks, never the intent.>` See [intent first](../patterns/18-intent-first.md).

@@ -40,6 +40,28 @@ A delegate's brief opens with the marker line `Cadence delegate: role=<role> par
 The package's hooks (`hooks/hooks.json`) enforce the contract in the host and redirect a
 message that breaks it to the right card; they never drop the work.
 
+## Flag
+
+Every exchange between assistants is a ticket. What you choose is its optional row `Flag`:
+it decides the route, and what the other side owes you.
+
+| Flag | Meaning | Route | Duty of the receiver |
+|---|---|---|---|
+| `default` | An ordinary card: request, question, answer or Callback. The same as no row | Sent | What the card asks for, and the Callback if a reply is required |
+| `status` | News without consequence | Written as the closing text of your turn, never sent | None, not even an answer |
+| `tasks` | You have run out of work | Sent to your lead | Name new work, or answer "rest" |
+| `stop` | A defect that could harm the work of others | Sent | Handle it ahead of all other tickets |
+
+Choose `status` only when you are sure that the news changes nothing for anyone: no one acts
+on it, and no one is held up until it arrives. A Callback that was asked for is therefore
+never `status`. In doubt omit the row: an extra message is cheap, lost work is not.
+
+A status ticket names From → to, Flag, Result (the present state and what proves it, in two
+sentences at most) and Next (your following step, or "rest").
+
+Write `tasks` and `stop` as full Request cards. Send `tasks` a single time, when nothing you
+could do is left; if the answer is "rest", wait for the next ticket.
+
 ## Request card
 
 <details><summary>Request and reply template · v1</summary>
@@ -49,6 +71,7 @@ message that breaks it to the right card; they never drop the work.
 | Field | Value to supply |
 |---|---|
 | From → to | Calling role, receiving role or skill, and return destination |
+| Flag | Optional: `tasks` or `stop`; without the row it is `default`. See [Flag](#flag) |
 | Request | Specific question or action; input issues, references, scope |
 | Reply required | Yes or no; if yes, specify required fields and acceptance criteria |
 | Limit | Optional: the attempts, rounds of review, time or cost that the receiver may use. Without it: one attempt for each step, one more if the first certainly had no effect, and at most 3 rounds of review and correction. A smaller limit of the project wins |

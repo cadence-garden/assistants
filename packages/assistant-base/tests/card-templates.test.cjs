@@ -19,7 +19,7 @@ const rows = (t, values) => t.split('\n').flatMap(l => {
 const CARDS = {
   'payload/docs/process/standards/agent-communication.md': t => {
     const part = t.slice(t.indexOf('## Request card'), t.indexOf('**Receiver returns**'));
-    return '## Request card\n| Field | Value |\n|---|---|\n' + rows(part, {'Reply required': 'Yes, the list', Request: 'List the risks.'});
+    return '## Request card\n| Field | Value |\n|---|---|\n' + rows(part, {Flag: 'default', 'Reply required': 'Yes, the list', Request: 'List the risks.'});
   },
   'payload/cadence-patterns/templates/callback-ticket.md': fill,
   'payload/cards/question-card.md': t => t.split('\n')[0] + '\n| Field | Value |\n|---|---|\n' + rows(t.slice(0, t.indexOf('## Reply')), {question: 'Which browsers?', sources_checked: 'handoff (read): no list'}),

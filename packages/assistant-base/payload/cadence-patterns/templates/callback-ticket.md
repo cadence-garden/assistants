@@ -25,4 +25,6 @@ Through its owner: `<Assistant>`. The recipient validates the outcome and prepar
 
 Follow [reasonable sufficiency](../patterns/11-reasonable-sufficiency.md); a foreseeable next step may be marked `prepared for: <step>`. The executor does not investigate missing downstream information solely to fill this section.
 
+A Callback that somebody waits for never has the [flag](../../docs/process/standards/agent-communication.md#flag) `status`.
+
 Progress updates are separate and off by default. A completion-only caller is not sent `pending` updates.

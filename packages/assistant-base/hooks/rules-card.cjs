@@ -48,8 +48,8 @@ function cardLines(d, extra = [], command = null, where = null, custom = null) {
     ...role,
     `- Talk only to ${parentName(d)}, and only with cards: a Request card, a filled Callback or a question card, sent with SendMessage.`,
     ...(role.length ? [] : [`- ${HANDOFF}`]),
-    '- A question goes up as a question card: Question: <text> and sources_checked: <what you read>.',
-    '- Work you hand on goes down as a Request card, with the Callback attached when a reply is required.',
+    '- A question goes up as a question card: Question: <text> and sources_checked: <what you read>. Work you hand on goes down as a Request card, with the Callback attached when a reply is required.',
+    '- News that nobody acts on or waits for is not sent: end the turn with it as a status ticket (From \u2192 to, Flag: status, Result, Next). A card you send may carry Flag: tasks (you have run out of work) or Flag: stop (a defect that could harm others).',
     '- Reply with the Callback you were given, filled in: keep its heading and every field, and put your answer in place of each you-fill placeholder. A question goes separately, as its own question card.',
     '- Never end a turn "waiting" unless something real is running; otherwise finish or return the filled Callback.',
   ];
