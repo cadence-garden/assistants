@@ -314,8 +314,9 @@ export function delegateTask({project,ticket,parent,routingJudgment,testMode,now
  if(!record.trace)return mismatch;
  record.attempts[0].delegation=record.trace.binding;
  const file=saveAssignment(root,record);
- return {ok:true,status:'pending-confirmation',trace:record.trace,retry:false,requestId:ticket.requestId,ticket:delivered(record),delegateMarker:recordMarker(record),recipient:record.recipient,recipientSource:record.recipientSource,callbacks:record.callbacks,transport:record.transport,wake:false,record:file,responsibility:'sender',writes:[file],
-  next:'Deliver this ticket through the bound transport for ordinary queue processing (no wake-up); a new delegate session\'s first prompt starts with delegateMarker as its own first line. The handoff counts only after the receiver confirms queue placement for this request ID.'};
+ const marker=recordMarker(root,record);
+ return {ok:true,status:'pending-confirmation',trace:record.trace,retry:false,requestId:ticket.requestId,ticket:delivered(record),...(marker?{delegateMarker:marker}:{}),recipient:record.recipient,recipientSource:record.recipientSource,callbacks:record.callbacks,transport:record.transport,wake:false,record:file,responsibility:'sender',writes:[file],
+  next:'Deliver this ticket through the bound transport for ordinary queue processing (no wake-up); '+(marker?'a new delegate session\'s first prompt starts with delegateMarker as its own first line.':'the recipient is the Gardener of another project and no delegate, so the message has no such first line.')+' The handoff counts only after the receiver confirms queue placement for this request ID.'};
 }
 
 // Record the receiver's queue confirmation: request ID, receiving Gardener, linked
@@ -480,7 +481,7 @@ export function recordEvent({project,requestId,event}){
  const decision=e.event==='blocked'&&!quiet?{holder:record.ticket.caller,question:e.id,answer:'npm run gardener -- assignment-answer',forward:holdBlocked?(received&&top?'only if beyond this Gardener\'s authority: as the top Gardener escalate to the person (npm run gardener -- assignment-escalate)':'only if the decision is beyond this Gardener\'s authority'):'relayed upstream as a selected event; the holder may still answer'}:null;
  const acceptance=e.event==='result-ready'&&record.callbacks.internal.includes('result-ready')?{route:'verify-and-accept',requestId,correlationId:record.correlationId,eventId:e.id,...(entry.revision?{revision:entry.revision}:{}),evidence:e.evidence,criteria:record.ticket.criteria}:null;
  const card=received?{questionSent:{event:QUESTION_SENT,terminal:false,request_id:entry.questionCard.request_id,hop_id:entry.hopId??null,dedup_key:entry.questionCard.dedup_key,blocked_step:entry.questionCard.holding?.blocked_step,checkpoint_ref:entry.questionCard.holding?.checkpoint_ref,waitingOn:entry.holder,wake_event:entry.questionCard.holding?.wake_event||'answer received'},callback:entry.questionCard.callback,...received.report}:{};
- return {ok:true,status:received?.status||'applied',changed:true,state,relay,...(decision?{decision}:{}),...card,acceptance,userNotification:record.callbacks.user.includes(e.event),record:file,writes};
+ return {ok:true,status:received?.status||'applied',changed:true,state,relay,...(decision?{decision}:{}),...card,...(e.event==='result-ready'?{criteria:record.ticket.criteria}:{}),acceptance,userNotification:record.callbacks.user.includes(e.event),record:file,writes};
 }
 
 // A card carrying red_reason is answered only after it went to the person. saveAssignments holds that
@@ -568,7 +569,7 @@ export const linkedAskers=(records,entry)=>!entry.questionCard?[]:records.flatMa
 // to: who linked later, whose question was closed or whose task ended does not get it by a repetition.
 export function lackingAskers(record,entry,askers){
  const {answer}=entry.questionCard,line=record.history.findLast(h=>['answer','answer-revision'].includes(h.kind)&&h.question===entry.id&&h.revision===answer?.revision);
- return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!a.entry.answeredV1&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
+ return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!a.record.history.some(h=>h.kind==='answer'&&h.question===a.entry.id&&h.revision===undefined&&!h.stub&&!h.linkedFrom)&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
 }
 // Who may answer this entry: `personOnly`, `put` (the person was asked and it counts), and the refusal
 // of `given`. It reads only; the proof that a card takes over is set on copies.
@@ -602,13 +603,22 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   const own=entry?.questionCard,held=linkedCard(root,entry),copies=own?cardsOf(ledger(root),own.request_id):[],reason=incoming?.red_reason??copies.find(c=>c.red_reason)?.red_reason;
   if(own&&!own.red_reason&&reason)own.red_reason=reason;
   if(own)takeOverProof(own,[...copies,held]);
-  const refusal=needsPerson(root,[own??(reason?{red_reason:reason}:null),held],{requestId,...(entry?.questionCard?{request_id:entry.questionCard.request_id}:{})});
+  // Everybody who asked the same and still waits gets the short answer too.
+  const askers=!own||entry.linkedTo?[]:linkedAskers(ledger(root),entry).filter(({entry:l})=>!l.answeredV1&&!l.questionCard.answer&&!l.questionCard.closure)
+   .map(l=>{const rec=l.requestId===requestId?record:readAssignment(root,l.requestId);return {rec,ent:rec.history.find(h=>h.id===l.entry.id)};}).filter(({rec})=>!assignmentState(rec).closed);
+  for(const {ent} of askers)takeOverProof(ent.questionCard,[own]);
+  const refusal=needsPerson(root,[own??(reason?{red_reason:reason}:null),held,...askers.map(a=>a.ent.questionCard)],{requestId,...(entry?.questionCard?{request_id:entry.questionCard.request_id}:{})});
   if(refusal)return refusal;
   // A v1 answer on a card closes it for dedup without a complete answer block to reuse.
   if(entry?.questionCard)entry.answeredV1=true;
   record.history.push({id:`${question}:answer`,kind:'answer',requestId,question,answer,answeredBy,at});
-  const file=saveAssignment(root,record),owner=answerTarget(record,entry);
-  return {ok:true,status:'answer-relayed',to:owner,state:assignmentState(record),relay:{to:owner,requestId,question,answer},record:file,writes:[file]};
+  const linked=askers.map(({rec,ent})=>{
+   ent.answeredV1=true;rec.history.push({id:`${ent.id}:answer`,kind:'answer',requestId:rec.requestId,question:ent.id,answer,answeredBy,at,linkedFrom:{requestId,question}});
+   const to=answerTarget(rec,ent);return {to,requestId:rec.requestId,question:ent.id,relay:{to,requestId:rec.requestId,question:ent.id,answer}};
+  });
+  // This task last: after a stop in between, its question is still open and the same call ends the work.
+  const writes=saveAssignments(root,[...new Set([...askers.map(a=>a.rec).filter(r=>r!==record),record])]),file=writes.at(-1),owner=answerTarget(record,entry);
+  return {ok:true,status:'answer-relayed',to:owner,state:assignmentState(record),relay:{to:owner,requestId,question,answer},...(linked.length?{linked}:{}),record:file,writes};
  }
  let plain=text(answer)?answer:text(given?.text)?given.text:null,by=text(answeredBy)?answeredBy:given?.decided_by;
  const missing=[['requestId',requestId],['question',question],['answer',plain],['answeredBy',by],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
@@ -1136,7 +1146,14 @@ export function trackedState({project,requestId}){
 // first prompt (Assistant Base hooks/parent-channel.cjs).
 export const delegateMarker=(role,parent)=>`Cadence delegate: role=${String(role||'delegate').replace(/\s+/g,'-')} parent=${String(parent||'gardener').replace(/\s+/g,'-')}`;
 // The same line for a saved assignment.
-export const recordMarker=({ticket,recipient})=>delegateMarker(typeof ticket.recipient==='string'?ticket.recipient:recipient?.id,ticket.parentAddress||ticket.caller);
+// null where the recipient is the Gardener of another project: it keeps its own role and is nobody's delegate.
+// Known by the choice of the recipient, by the registered projects, or by a name such as "Gardener Shop".
+export function recordMarker(root,{ticket,recipient}){
+ const name=typeof ticket.recipient==='string'?ticket.recipient:recipient?.name??recipient?.id??'',key=v=>String(v).trim().toLowerCase();
+ let registered=[];try{registered=children({project:root}).children.flatMap(c=>[c.id,c.name]).filter(text).map(key);}catch{/* no registry */}
+ const other=recipient?.kind==='child'||registered.includes(key(name))||/(^|\s)gardener\s+\S|\S\s+gardener(\s|$)/i.test(name.trim());
+ return other?null:delegateMarker(typeof ticket.recipient==='string'?ticket.recipient:recipient?.id,ticket.parentAddress||ticket.caller);
+}
 export const BREACH_REASON='chain-of-command';
 // A delegate whose questions the handoff already answered twice in one run is replaced.
 export const HANDOFF_REASON='handoff-not-read';

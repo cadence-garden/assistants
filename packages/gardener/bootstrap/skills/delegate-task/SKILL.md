@@ -67,7 +67,8 @@ Every message to a delegate is a card (Assistant Base communication contract,
 `docs/process/standards/agent-communication.md`):
 
 1. **The brief.** Its first line is the `delegateMarker` that `delegate-task` returns
-   (`Cadence delegate: role=<role> parent=<gardener>`). Its second line is the `firstAction`
+   (`Cadence delegate: role=<role> parent=<gardener>`). The Gardener of another project is
+   no delegate: for it `delegate-task` returns no `delegateMarker`, and the brief has no such line. Its second line is the `firstAction`
    that `delegate-task` returns for an installed role: the command that loads it. Its third
    line is the `limit` that `delegate-task` returns: one attempt for each step, and at most 3
    rounds of review and correction. For other numbers put `limit` into the ticket, in words,

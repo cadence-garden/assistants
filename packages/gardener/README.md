@@ -276,7 +276,7 @@ Claude Code hooks that enforce this:
 
 A delegate session is marked by the first line of its brief, `Cadence delegate: role=<role>
 parent=<gardener>` (`delegate-task` and `assignment-replace` return it as `delegateMarker`),
-or by `CADENCE_DELEGATE=1`. Your own sessions are the top assistant and can ask you as before.
+or by `CADENCE_DELEGATE=1`. The Gardener of another project gets no such line: it keeps its own role. Your own sessions are the top assistant and can ask you as before.
 
 ## Hooks
 

@@ -134,6 +134,8 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   answered `questionCard` from above; each hop adds one `answer_notes` entry.
   The asker and every linked asker resume once; a later revision moves the
   earlier answer to `answer_history[]` with no second resume.
+  The short form (`answer`, `answeredBy`) resumes linked askers as well; its reply
+  holds one relay for every one of them in `linked`.
   Any other words or reading need the next number: with a used `revision` nothing is saved,
   and the refusal gives `next_revision`.
 - Another owner's area: `npm run gardener -- assignment-area-hop --spec <hop.json>`

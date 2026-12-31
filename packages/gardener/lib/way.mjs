@@ -78,7 +78,7 @@ function openWork(root,now){
     answer_with:`accept-answer, revision ${d.revision}`});
   }
   const last=state.lastEvent&&{event:state.lastEvent.event,at:state.lastEvent.at,evidence:state.lastEvent.evidence};
-  tasks.push({waits:resultWaits(record),time:last?.at??record.attempts?.[0]?.at,task:{requestId:record.requestId,owner:state.owner??ownerOf(record),last,next:state.next}});
+  tasks.push({waits:resultWaits(record),time:last?.at??record.attempts?.[0]?.at,task:{requestId:record.requestId,owner:state.owner??ownerOf(record),last,next:state.next,...(resultWaits(record)?{criteria:record.ticket.criteria}:{})}});
   questions.push(...asked);
  }catch{skipped.add(record.requestId);}
  questions.sort((a,b)=>newest(b.since,a.since));
@@ -112,11 +112,25 @@ function fitRules(conduct,room,texts){
  return build();
 }
 
+// How a task ends. One line for all of them; the answer to the first call names the criteria for the second,
+// and so does the list for a result that waits already.
+const RECORD_RESULT='When the owner of a task returns its result: npm run gardener -- assignment-event --spec <file>, the file: '
+ +'{"requestId":"<task>","event":{"id":"<new ID>","event":"result-ready","requestId":"<task>","revision":"<revision>","evidence":"<proof>","at":"<ISO time>"}}. '
+ +'Its answer names the criteria. Check the result yourself, then: npm run gardener -- accept-result --spec <file>, the file: '
+ +'{"requestId":"<task>","delivery":{"requestId":"<task>","owner":"<owner>","revision":"<revision>"},"checks":[{"criterion":"<criterion, word for word>","status":"pass|fail|missing","evidence":"<proof>"}]}. '
+ +'The revision names what was delivered: a commit or a link.';
+// Places outside the project as seen from it, never with the folders of this computer.
+export const outside=(root,value)=>typeof value==='string'?(path.isAbsolute(value)&&!value.includes('\n')?path.relative(root,value).split(path.sep).join('/')||'.':value)
+ :Array.isArray(value)?value.map(v=>outside(root,v)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([k,v])=>[k,outside(root,v)])):value;
+// The report on the last bridge names such places; the paths of texts stay, because they are opened.
+const ownPlaces=(root,rules)=>rules.bridge?{...rules,bridge:outside(root,rules.bridge)}:rules;
+
 function overview({root,now,conduct,open,limit,projectTexts}){
  const work=openWork(root,now),only=work.questions.length===1&&!work.questions[0].answer_with?work.questions[0]:null;
  const forms={'hand-on':START['hand-on'](),answer:START.answer(only&&(only.answer_there??only))};
  const shown={own:[],questions:[],tasks:[],damaged:[],left_out:{own:work.own.length,questions:work.questions.length,tasks:work.tasks.length},...(work.unreadable.length?{unreadable:work.unreadable}:{})};
- const answer={ok:true,open:shown,forms,...(open?{}:fitRules(conduct??{},Math.floor(limit*0.75),projectTexts))};
+ if(work.tasks.length)shown.record_result=RECORD_RESULT;
+ const answer={ok:true,open:shown,forms,...(open?{}:fitRules(ownPlaces(root,conduct??{}),Math.floor(limit*0.75),projectTexts))};
  let left=limit-size(answer)-40; // for the count of damaged names
  for(const list of ['own','questions','damaged','tasks'])for(const item of work[list]){
   const needs=size(item)+1;
@@ -168,7 +182,7 @@ function firstCall({root,now,helpers,form,start,projectTexts}){
  }
  const owner=form.recipient??(({id,name})=>id||name)(chooseRecipient(root,ticketOf(root,form)).recipient);
  return {ok:true,saved:[],next:`Read the rules. Then fill in every field in angle brackets and send this form back with \`way\`. The task goes to ${owner}.`,
-  ...(begun.remark?{remark:begun.remark}:{}),rules:helpers,...projectRules(projectTexts,helpers.resources),form:ticketForm(form,new Set(),now,markOf(helpers))};
+  ...(begun.remark?{remark:begun.remark}:{}),rules:ownPlaces(root,helpers),...projectRules(projectTexts,helpers.resources),form:ticketForm(form,new Set(),now,markOf(helpers))};
 }
 
 function ticketFaults(root,form){
@@ -189,9 +203,10 @@ function ticketFaults(root,form){
 const line=(label,value)=>Array.isArray(value)&&value.every(v=>typeof v==='string')?`${label}:\n${value.map(v=>'- '+v).join('\n')}`:`${label}: ${typeof value==='string'?value:JSON.stringify(value)}`;
 const LABELS={requestId:'Request ID',correlationId:'Correlation ID',criteria:'Done when',scope:'Scope',authority:'Authority',document:'Document',workPath:'Folder',operation:'Operation',returnRoute:'Return route',parentAddress:'Parent address',chainOfCommand:'Chain of command',preferences:'Preferences of the owner'};
 // The request as a card, from the saved task alone, so that the same form gives the same text.
-function ticketText(record,{operation='',lines=[]}={}){
+function ticketText(root,record,{operation='',lines=[]}={}){
+ const marker=recordMarker(root,record);
  const {caller,recipient,outcome,limit,reworkLimit,...ticket}=delivered(record),to=ownerOf(record);
- return [recordMarker(record)+operation,...lines,limitLine(limit,reworkLimit),'','## Request card','',
+ return [...(marker?[marker+operation]:[]),...lines,limitLine(limit,reworkLimit),'','## Request card','',
   line('From → to',`${caller} → ${to}${recipient&&recipient!==to?` (${recipient})`:''}`),line('Request',outcome),
   ...(outcome.includes('?')?['sources_checked: what this card names']:[]),
   ...Object.entries({...LABELS,...ticket}).filter(([k])=>ticket[k]!==undefined).map(([k])=>line(LABELS[k]??k,ticket[k])),
@@ -214,7 +229,7 @@ function handOn({root,now,helpers,form,start,testMode}){
   const to=ownerOf(record);
   return {ok:true,saved,next:record.confirmation?`${to} has confirmed this task already; send nothing twice.`:
    `Send the text unchanged to ${to}. When ${to} confirms, record it: npm run gardener -- delegate-confirm --request-id ${record.requestId} --receiver "${to}" --assignment <the address of its session> --confirmed-at <ISO time>`,
-   ...(begun.remark?{remark:begun.remark}:{}),send:{to,text:ticketText(record,begun)}};
+   ...(begun.remark?{remark:begun.remark}:{}),send:{to,text:ticketText(root,record,begun)}};
  };
  if(same)return finish(existing,[]);
  const done=delegateTask({project:root,ticket,testMode,now:new Date(now)});

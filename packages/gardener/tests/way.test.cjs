@@ -361,3 +361,60 @@ test('way: words that were replaced are named so, and the form sent again saves 
  assert.equal(g.way(form('Green.')).j.form.replaces,2,'new words still get the number');
  assert.equal(g.way(form('Blue.',{replaces:2})).code,0,'the person went back to it');
 });
+
+test('a short answer reaches every open question that is linked, or says that only the full form is taken',{skip:needBase},async t=>{
+ const link=(g,task,m=2)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id:task+'-q',question:`And ${task}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
+  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked');};
+ const short=(g,answer='Yes.')=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(5),answer,answeredBy:'Gardener'}));
+ const state=(g,task)=>g.api.assignmentState(g.api.readAssignment(g.root,task));
+ const g=await garden(t);g.task('page');g.ask('page','q',false);for(const task of ['two','closed','ended']){g.task(task);link(g,task);}
+ assert.equal(g.run('assignment-close','--spec',g.put('form.json',{requestId:'closed',question:'closed-q',state:'closed-unanswered',reason:'not needed',at:at(3)})).code,0);
+ assert.equal(g.api.recordEvent({project:g.root,requestId:'ended',event:{id:'end',event:'cancelled',requestId:'ended',evidence:'message 9',at:at(3)}}).ok,true);
+ const file=path.join(g.root,g.api.recordPath('page')),before=fs.readFileSync(file,'utf8');
+ const r=short(g);assert.deepEqual([r.code,r.j.status,r.j.linked?.map(l=>[l.requestId,l.question,l.relay.answer])],[0,'answer-relayed',[['two','two-q','Yes.']]],JSON.stringify(r.j).slice(0,400));
+ assert.equal(state(g,'two').openQuestion,null);assert.equal(state(g,'two').resumed,true);assert.deepEqual(g.run('way','--open').j.open.questions,[]);
+ // A stop before the first asker is saved: the same call again ends it, and nobody is answered twice.
+ fs.writeFileSync(file,before);assert.equal(short(g).code,0);
+ for(const task of ['page','two'])assert.equal(g.api.readAssignment(g.root,task).history.filter(h=>h.kind==='answer').length,1);
+ // A full answer afterwards still reaches both, also by a repetition after a stop.
+ const two=path.join(g.root,g.api.recordPath('two')),kept=fs.readFileSync(two,'utf8'),form={kind:'answer',requestId:'page',question:'q',words:'No.',reading:'Not yet.',how_to_undo:null,replaces:0};
+ assert.equal(g.way(form).code,0);fs.writeFileSync(two,kept);assert.equal(g.way(form).code,0);
+ assert.equal(g.api.readAssignment(g.root,'two').history.find(h=>h.id==='two-q').questionCard.answer?.text,'No.');
+});
+
+test('the Gardener of another project gets the request without the line for a delegate',{skip:needBase},async t=>{
+ const g=await garden(t);
+ g.put('gardener.json',{});g.put('.cadence/projects.yaml','projects:\n  shop:\n    name: Shop\n    gardener: Gardener Shop\n');
+ const send=recipient=>{const first=g.way({kind:'hand-on',recipient});assert.equal(first.code,0,JSON.stringify(first.j).slice(0,300));const r=g.way({...first.j.form,...REST});assert.equal(r.code,0,JSON.stringify(r.j.faults));return r.j.send.text;};
+ for(const name of ['Gardener Shop','\u{1F9D1}\u200D\u{1F33E} Gardener Shop','Shop Gardener']){
+  const text=send(name);assert.doesNotMatch(text,/Cadence delegate:/,name);assert.match(text,/^Limit: /);assert.deepEqual(card(text),{ok:true,kind:'request card',replyRequired:true});
+ }
+ for(const name of ['Writer','Interpreter'])assert.match(send(name),new RegExp('^Cadence delegate: role='+name));
+ const ticket={requestId:'t1',correlationId:'t1',caller:'Gardener',recipient:'Gardener Shop',...REST,chainOfCommand:g.api.CHAIN_OF_COMMAND};
+ const r=g.run('delegate-task','--spec',g.put('form.json',ticket));assert.equal(r.code,0,JSON.stringify(r.j).slice(0,300));
+ assert.equal(r.j.delegateMarker,undefined);assert.doesNotMatch(r.j.next,/starts with delegateMarker/);
+ assert.match(g.run('delegate-task','--spec',g.put('form.json',{...ticket,requestId:'t2',correlationId:'t2',recipient:'Writer'})).j.delegateMarker,/^Cadence delegate: role=Writer/);
+});
+
+test('way names the way to the end of a task: following its line closes the task',{skip:needBase},async t=>{
+ const g=await garden(t);assert.equal(g.run('way','--open').j.open.record_result,undefined,'nothing to record without a task');
+ g.task('page');const open=g.run('way','--open').j.open,line=open.record_result;assert.equal(typeof line,'string');assert.ok(line.length<900,line.length);
+ assert.equal(g.run('way').j.open.record_result,line);
+ const calls=[...line.matchAll(/(assignment-event|accept-result) --spec <file>, the file: (\{.*?\})(?=[.;] |[.;]?$)/g)];assert.deepEqual(calls.map(c=>c[1]),['assignment-event','accept-result'],line);
+ const fill=text=>JSON.parse(text.replaceAll('<task>','page').replaceAll('<owner>',open.tasks[0].owner).replaceAll('<ISO time>',at(6)).replaceAll('<revision>','abc123').replaceAll('<criterion, word for word>','All prices').replaceAll('<proof>','commit abc123').replaceAll('<new ID>','r1').replaceAll('pass|fail|missing','pass'));
+ const event=g.run(calls[0][1],'--spec',g.put('form.json',fill(calls[0][2])));assert.deepEqual([event.code,event.j.status],[0,'applied'],JSON.stringify(event.j).slice(0,300));
+ assert.deepEqual(event.j.criteria,['All prices'],'the answer names the criteria for the next call');
+ assert.deepEqual(g.run('way','--open').j.open.tasks[0].criteria,['All prices'],'and the list for a result that waits');
+ const end=g.run(calls[1][1],'--spec',g.put('form.json',fill(calls[1][2])));assert.deepEqual([end.code,end.j.status],[0,'accepted'],JSON.stringify(end.j).slice(0,300));
+ assert.deepEqual(g.run('way','--open').j.open.tasks,[]);
+});
+
+test('way prints no full path of a place outside the project',{skip:needBase},async t=>{
+ const g=await garden(t),{bridgeStatus,STATE_DIR}=await import('../lib/bridge.mjs'),away=path.join(path.dirname(g.root),'snapshots','bridge-1');
+ g.put(STATE_DIR+'/journal.json',{schema:'cadence-bridge-journal-v1',state:'archived',runs:[{id:'bridge-1',phases:{snapshot:{path:away,restore:path.join(away,'restore.mjs')}}}]});
+ assert.equal(bridgeStatus(g.root).lastRun.phases.snapshot.path,away);
+ for(const r of [g.run('way'),g.way({kind:'hand-on',recipient:'Writer'})]){
+  assert.equal(r.code,0);assert.ok(!JSON.stringify(r.j).includes(JSON.stringify(away).slice(1,-1)));
+ }
+ assert.equal(g.run('way').j.rules.bridge.lastRun.phases.snapshot.restore,'../snapshots/bridge-1/restore.mjs');
+});

@@ -75,3 +75,11 @@ test('relative links in shipped markdown resolve', () => {
   }
   assert.deepStrictEqual(dead, []);
 });
+
+// An exact number of a package from outside would keep every project on a version with a known weakness.
+test('the Gardener takes a corrected semver without a release of its own',()=>{
+ const range=require('../package.json').dependencies.semver,semver=require('semver');
+ assert.match(range,/^\^7\.\d+\.\d+$/);
+ for(const next of ['7.8.6','7.8.7','7.9.0'])assert.ok(semver.satisfies(next,range),next);
+ assert.ok(!semver.satisfies('7.8.5',range),'GHSA-rfgr-cjwv-66j6');
+});

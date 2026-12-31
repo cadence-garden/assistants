@@ -33,7 +33,8 @@ function validate() {
     assert.equal(p.repository.url, 'git+https://github.com/cadence-garden/' + repo + '.git');
     assert.equal(p.repository.directory, 'packages/' + name);
     for (const [dep, version] of Object.entries(p.dependencies || {})) {
-      assert.match(version, /^\d+\.\d+\.\d+$/, dep + ' must be pinned');
+      // A package from outside may name a minimum, so that a project gets its corrections without a release of ours.
+      assert.match(version, dep.startsWith(scope) ? /^\d+\.\d+\.\d+$/ : /^\^?\d+\.\d+\.\d+$/, dep + ' must be pinned');
       if (dep.startsWith(scope)) {
         const local = dep.slice(scope.length);
         assert(names.includes(local), dep + ' is not a public workspace');
