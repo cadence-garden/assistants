@@ -43,6 +43,8 @@ test('a value outside the four is refused, with the row and the right form', () 
       assert.match(r.message, /row `Flag`/);
       for (const v of ticket.FLAGS) assert.ok(r.message.includes(`\`${v}\``), v);
       assert.match(r.message, /leave the row out/);
+      assert.match(r.message, /`status` is only for a closing text/, 'status is not offered as a way to send');
+      assert.doesNotMatch(r.message, /Rewrite the body/);
     }
   }
   assert.strictEqual(send(callback('urgent')).decision, 'redirect');
@@ -65,15 +67,19 @@ test('`status` is never sent: not with a wanted reply, not on a Callback, not at
     assert.strictEqual(r.decision, 'redirect');
     assert.match(r.reason, /closing text/);
     assert.match(r.message, /From \u2192 to, Flag, Result and Next/);
+    assert.doesNotMatch(r.message, /Rewrite the body|as a Request card/, 'no advice to send it after all');
   }
 });
 
 test('a table, a quote or a sentence about flags is not the flag of the ticket', () => {
   const more = ['| Flag | Meaning |\n|---|---|\n| --force | overwrites |', '| Flag | When | Way |\n|---|---|---|\n| `status` | a state | closing text |',
-    '```\n| Flag | status |\n```', '```markdown\nFlag: status\n```', 'The row Flag: status was wrong.'];
+    '```\n| Flag | status |\n```', '```markdown\nFlag: status\n```',
+    '````\n```\nFlag: status\n```\n````', '> ```\n> Flag: status\n> ```', '> Flag: status', 'Flag: --force', '- `Flag: --force`', '- Flag: `-f`', 'The row Flag: status was wrong.'];
   for (const text of more) for (const make of [callback, request]) assert.deepStrictEqual([text, send(`${make(null)}\n\n${text}`).decision], [text, 'allow']);
   assert.strictEqual(send(JSON.stringify({request_id: 'q1', question: 'Which flag?', sources_checked: ['handoff']})).decision, 'allow');
   assert.strictEqual(ticket.check(JSON.stringify({request_id: 'q1', question: 'Which?', sources_checked: ['handoff'], flag: 'stop'})).flag, 'stop');
+  const json = flag => ticket.check(JSON.stringify({request_id: 'q1', question: 'Which?', sources_checked: ['handoff'], flag})).ok;
+  assert.deepStrictEqual([null, false, 3, {toString: 1}, ''].map(json), [true, false, false, false, false]);
 });
 
 test('a delegate sees the flags at every turn, and its garden keeps room for three lines', () => {

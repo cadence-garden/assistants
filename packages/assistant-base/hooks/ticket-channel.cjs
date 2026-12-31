@@ -76,22 +76,22 @@ function requestCard(b) {
 }
 
 // The flags a ticket carries: rows of two cells that head no table, lines that begin with "Flag:", or the
-// field of a JSON question card. A quoted example in a code fence does not count, nor a table about flags.
+// field of a JSON question card. A quoted example does not count, nor a table about flags, nor "Flag: --force".
 const FLAGS = ['default', 'status', 'tasks', 'stop'];
-const FENCED = /^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm;
+const FENCED = /^[ \t>]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t>]*\1[`~]*[ \t]*$/gm;
 const RULER = /^\s*\|[\s:|-]+\|\s*$/;
 const plain = v => v.replace(/[`*]/g, '').trim().toLowerCase();
 function flagsOf(body) {
   let j; try { j = JSON.parse(body); } catch { j = undefined; }
-  if (j && typeof j === 'object') return 'flag' in j ? [plain(String(j.flag ?? ''))] : [];
+  if (j && typeof j === 'object') return (j.flag ?? null) === null ? [] : [typeof j.flag === 'string' ? plain(j.flag) : 'no text'];
   const lines = body.replace(/\r/g, '').replace(FENCED, '').split('\n');
   return [...new Set(lines.flatMap((line, i) => {
     const row = /^\s*\|\s*\**Flag\**\s*\|([^|]*)\|\s*$/i.exec(line);
-    const m = row ? !RULER.test(lines[i + 1] || '') && row : /^[\s>*-]*Flag\**\s*:(.*)$/i.exec(line);
+    const m = row ? !RULER.test(lines[i + 1] || '') && row : /^[\s*-]*Flag\**\s*:(?![\s*`]*--?\w)(.*)$/i.exec(line);
     return m ? [plain(m[1])] : [];
   }))];
 }
-const FLAG_FORM = `set it to ${FLAGS.map(f => `\`${f}\``).join(', ')}, or leave the row out: that is \`default\``;
+const FLAG_FORM = 'leave the row out, that is `default`, or set it to `tasks` or `stop`; `status` is only for a closing text, never for a message';
 // Why the flags stop this ticket; null when they do not. A status ticket is the closing text of a turn.
 function badFlag(b, flags) {
   if (flags.length > 1) return `the ticket has several rows \`Flag\` that differ (${flags.map(f => `"${f.slice(0, 40)}"`).join(', ')}); keep one and ${FLAG_FORM}`;
@@ -132,11 +132,13 @@ function decide(input, delegate, cfg = {}) {
   const ti = input.tool_input || {};
   const body = ti.message ?? ti.body ?? ti.content;
   if (!body) return {decision: 'allow', reason: 'no message body'};
-  const c = check(typeof body === 'string' ? body : JSON.stringify(body));
+  const text = typeof body === 'string' ? body : JSON.stringify(body), c = check(text);
   if (c.ok) return {decision: 'allow', reason: `valid ${c.kind}`};
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const tpl = TEMPLATES.map(t => path.relative(root, path.join(PKG, t)).replaceAll('\\', '/')).join(', ');
   const back = delegate ? ` to ${parentName(delegate)}` : '';
+  // Only the flag is wrong: the way out stands in the reason, and the general advice to rewrite would mislead.
+  if (badFlag(text.trim(), flagsOf(text.trim()))) return {decision: 'redirect', reason: c.why, message: `This ticket was not sent: ${c.why}. The flags stand in ${path.relative(root, path.join(PKG, TEMPLATES[0])).replaceAll('\\', '/')}.`};
   return {decision: 'redirect', reason: c.why,
     message: `Assistants talk to each other only with cards: ${c.why}. Rewrite the body as a "## Request card" table ` +
       '(From \u2192 to | Request | Reply required | Callback \u2014 attach the Callback when a reply is required; add sources_checked: <what you read> when you ask a question), ' +
