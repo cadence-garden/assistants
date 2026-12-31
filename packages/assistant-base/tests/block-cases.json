@@ -280,6 +280,45 @@
     { "field": "options[0].nam", "kind": "unknown", "found": "\"a\"", "expected": "no such field; did you mean name?" },
     { "field": "tag", "kind": "unknown", "found": "a list of 1", "expected": "no such field; did you mean tags?" }
    ]
+  },
+  {
+   "name": "a long run of letters and digits is not shown",
+   "input": { "id": "o-1", "kind": "a1a1a1a1a1a1a1a1a1a1a1a1", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "kind", "kind": "value", "found": "a text of 24 signs, not shown: it may be a key or a token", "expected": "one of \"fact\", \"choice\"" } ]
+  },
+  {
+   "name": "a long word without a digit, and a path, are shown",
+   "input": { "id": "o-1", "kind": "docs/a-long-way/to/the-page.md", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "kind", "kind": "value", "found": "\"docs/a-long-way/to/the-page.md\"", "expected": "one of \"fact\", \"choice\"" } ]
+  },
+  {
+   "name": "an address with a password in it is not shown",
+   "input": { "id": "o-1", "kind": "https://me:pw@example.com", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } },
+   "faults": [ { "field": "kind", "kind": "value", "found": "a text of 25 signs, not shown: it may be a key or a token", "expected": "one of \"fact\", \"choice\"" } ]
+  },
+  {
+   "name": "a value whose field is called like a key is not shown, however short",
+   "input": {
+    "id": "o-1",
+    "kind": "fact",
+    "count": 2,
+    "tags": [ "new" ],
+    "note": null,
+    "holder": { "step": "write", "place": "docs/a.md" },
+    "apiKey": "abc",
+    "password": 1234,
+    "my_secret": ""
+   },
+   "faults": [
+    { "field": "apiKey", "kind": "unknown", "found": "a text of 3 signs, not shown: it may be a key or a token", "expected": "no such field" },
+    { "field": "my_secret", "kind": "unknown", "found": "\"\"", "expected": "no such field" },
+    { "field": "password", "kind": "unknown", "found": "a number, not shown: it may be a key or a token", "expected": "no such field" }
+   ]
+  },
+  {
+   "name": "a name that looks like a key is not shown",
+   "input": { "id": "o-1", "kind": "fact", "count": 2, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" }, "b2b2b2b2b2b2b2b2b2b2b2b2": null },
+   "faults": [ { "field": "(a name of 24 signs, not shown)", "kind": "unknown", "found": "null", "expected": "no such field" } ]
   }
  ],
  "refusal": {
@@ -351,5 +390,6 @@
    "change": { "example": { "id": "o-1", "kind": "fact", "count": 0, "tags": [ "new" ], "note": null, "holder": { "step": "write", "place": "docs/a.md" } } },
    "error": "description of sample: order: its own example does not pass: count, expected a whole number from 1 to 9"
   }
- ]
+ ],
+ "stateWithKey": { "words": "no such file: c3c3c3c3c3c3c3c3c3c3c3c3", "error": "sample order: refused. The reason holds a word that may be a key or a token, so it is not shown" }
 }

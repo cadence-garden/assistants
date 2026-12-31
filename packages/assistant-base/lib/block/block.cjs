@@ -23,6 +23,17 @@ const FORMATS = {
   time: {says: 'a UTC time such as 2026-12-31T10:00:00.000Z', fits: v => /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v},
 };
 const SHOWN = 100; // more signs of a value are not shown
+// What looks like a key or a token is never repeated, neither from a value nor from a name: a known beginning, or a long
+// run of letters and digits. The same holds for every value whose field is called like one.
+const KNOWN_KEY = /(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8}|-----BEGIN|(?:[Bb]earer|[Bb]asic) [A-Za-z0-9._~+/=-]{8}|:\/\/[^\s/@]*:[^\s/@]+@/;
+const LONG_RUN = /[A-Za-z0-9_+=]{20,}/g;
+const KEY_NAME = /passw|passphrase|secret|token|credential|authorization|api[-_]?key|private[-_]?key/i;
+const longKeys = v => (v.match(LONG_RUN) || []).filter(run => /[0-9]/.test(run) && /[A-Za-z]/.test(run));
+const isKey = v => KNOWN_KEY.test(v) || longKeys(v).length > 0;
+const hidden = v => `a text of ${[...v].length} signs, not shown: it may be a key or a token`;
+const nameOf = v => isKey(v) ? `(a name of ${[...v].length} signs, not shown)` : v;
+// Words of a block may hold sums of its own; they stay.
+const isKeyInWords = v => KNOWN_KEY.test(v) || longKeys(v).some(run => !/^[0-9a-f]{64}$/.test(run));
 const INPUT = '(input)', FILE = '(file)', NOTHING = 'nothing';
 
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -32,11 +43,13 @@ const below = (field, name) => field === INPUT ? name : `${field}.${name}`;
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 // What stood there, short enough for an answer. Records and lists are named, not repeated.
-function show(value, schema = {}) {
+function show(value, schema = {}, name = '') {
   if (schema.writeOnly) return '(not shown)';
   const type = typeOf(value);
-  if (type === 'object') { const names = Object.keys(value).sort(); return names.length ? cut(`a record with ${names.join(', ')}`) : 'an empty record'; }
+  if (type === 'object') { const names = Object.keys(value).sort(); return names.length ? cut(`a record with ${names.map(nameOf).join(', ')}`) : 'an empty record'; }
   if (type === 'array') return value.length ? `a list of ${value.length}` : 'an empty list';
+  if (type === 'string' && value !== '' && (isKey(value) || KEY_NAME.test(name))) return hidden(value);
+  if ((type === 'number' || type === 'integer') && KEY_NAME.test(name)) return 'a number, not shown: it may be a key or a token';
   if (type === 'number') return Math.abs(value) > Number.MAX_SAFE_INTEGER ? 'a very large number' : /^-?[0-9]+\.[0-9]{1,4}$/.test(String(value)) ? String(value) : 'a number that is not whole';
   return type === 'string' ? JSON.stringify(cut(value)) : JSON.stringify(value);
 }
@@ -85,7 +98,7 @@ function createBlock(description) {
   // All faults of a value, in the order of the description.
   function check(schema, value, field = INPUT, elsewhere = {}) {
     const s = real(schema), type = typeOf(value), types = listOf(s.type);
-    const fault = (kind, words = expected(s)) => [{field, kind, found: show(value, s), expected: words}];
+    const fault = (kind, words = expected(s)) => [{field, kind, found: show(value, s, field), expected: words}];
     if (value === placeholder(s)) return fault('value', `the placeholder replaced by ${expected(s)}`);
     if (types.length && !types.includes(type) && !(type === 'integer' && types.includes('number'))) return fault('type');
     if (has(s, 'const') && JSON.stringify(value) !== JSON.stringify(s.const)) return fault('value');
@@ -104,17 +117,17 @@ function createBlock(description) {
     }
     if (!s.additionalProperties) for (const one of Object.keys(value).filter(one => !names.includes(one)).sort()) {
       const other = meant(one, names.filter(known => !has(value, known)));
-      faults.push({field: below(field, one), kind: 'unknown', found: show(value[one]), expected: has(elsewhere, one) ? `not here: it comes from ${elsewhere[one]}` : 'no such field' + (other ? `; did you mean ${other}?` : '')});
+      faults.push({field: below(field, nameOf(one)), kind: 'unknown', found: show(value[one], {}, one), expected: has(elsewhere, one) ? `not here: it comes from ${elsewhere[one]}` : 'no such field' + (other ? `; did you mean ${other}?` : '')});
     }
     for (const {if: when, then} of s.allOf || []) {
       const on = Object.keys(when.properties);
       if (!on.every(one => has(value, one) && !check(when.properties[one], value[one]).length)) continue;
-      const because = ', because ' + on.map(one => `${one} is ${show(value[one], real(s.properties[one]))}`).join(' and ');
+      const because = ', because ' + on.map(one => `${one} is ${show(value[one], real(s.properties[one]), one)}`).join(' and ');
       for (const [one, sub] of Object.entries(then.properties || {})) {
         const at = below(field, one), wrong = {field: at, kind: 'conflict'};
         if (faults.some(({field: known}) => known === at || known.startsWith(at + '.') || known.startsWith(at + '['))) continue;
         if (!has(value, one)) { if ((then.required || []).includes(one)) faults.push({...wrong, found: NOTHING, expected: expected(real(sub)) + because}); }
-        else if (sub === false) faults.push({...wrong, found: show(value[one], real(s.properties[one])), expected: 'no such field' + because});
+        else if (sub === false) faults.push({...wrong, found: show(value[one], real(s.properties[one]), one), expected: 'no such field' + because});
         else faults.push(...check(sub, value[one], at).map(found => ({...found, kind: 'conflict', expected: found.expected + because})));
       }
     }
@@ -136,7 +149,8 @@ function createBlock(description) {
         value = value !== null && typeof value === 'object' && has(value, part) ? value[part] : undefined;
         s = s && real(Array.isArray(s.items) ? undefined : /^[0-9]+$/.test(part) ? s.items : s.properties?.[part]);
       }
-      if (field !== null && value !== undefined) found = show(value, s);
+      if (field !== null && value !== undefined) found = show(value, s, field);
+      if (isKeyInWords(words)) words = `${name}${op === null ? '' : ' ' + op}: refused. The reason holds a word that may be a key or a token, so it is not shown`;
       return {ok: false, error: words, faults: [{field, kind: 'state', found, expected: words}], example: op !== null && has(operations, op) ? operations[op].example ?? null : null};
     },
     // The empty form: each field says what belongs there. What the program knows already is filled in.

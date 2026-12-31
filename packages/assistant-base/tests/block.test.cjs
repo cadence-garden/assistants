@@ -21,6 +21,8 @@ test('Node.js: every case, to the letter', () => {
   for (const {name, input, faults} of cases) assert.deepEqual(block.check(OP, input), faults, name);
   assert.deepEqual(block.refusal(OP, block.check(OP, refusal.input)), refusal.answer);
   assert.deepEqual(block.state(OP, state.words, {field: state.field, input: block.example(OP)}), state.answer);
+  assert.equal(block.state(OP, CASES.stateWithKey.words).error, CASES.stateWithKey.error);
+  for (const start of ['gh' + 'p_', 'npm' + '_', 'sk' + '-', 'Bearer ']) assert.match(block.check(OP, {...block.example(OP), kind: start + 'abcdefgh'})[0].found, /^a text of \d+ signs, not shown/, start);
   assert.deepEqual(block.template(OP), template);
   for (const {name, change, error} of brokenDescriptions) assert.throws(() => describe(broken(change)), {message: error}, name);
 });
@@ -67,6 +69,7 @@ print(json.dumps({
     'cases': [block.check(op, one['input']) for one in all_cases['cases']],
     'refusal': block.refusal(op, block.check(op, all_cases['refusal']['input'])),
     'state': block.state(op, all_cases['state']['words'], all_cases['state']['field'], block.example(op)),
+    'withKey': block.state(op, all_cases['stateWithKey']['words'])['error'],
     'template': block.template(op), 'files': list(files()), 'broken': list(broken())}))
 `);
   const {status, stdout, stderr} = spawnSync(command[0], [...command.slice(1), script, path.join(__dirname, 'block-cases.json')], {cwd: dir, encoding: 'utf8', windowsHide: true, env: {...process.env, PYTHONPATH: LIB, PYTHONDONTWRITEBYTECODE: '1'}});
@@ -74,6 +77,7 @@ print(json.dumps({
   const out = JSON.parse(stdout);
   cases.forEach(({name, faults}, i) => assert.deepEqual(out.cases[i], faults, name));
   assert.deepEqual([out.refusal, out.state, out.template], [refusal.answer, state.answer, template]);
+  assert.equal(out.withKey, CASES.stateWithKey.error);
   assert.deepEqual(out.files, files.map(one => one.faults));
   assert.deepEqual(out.broken, brokenDescriptions.map(one => one.error));
 });

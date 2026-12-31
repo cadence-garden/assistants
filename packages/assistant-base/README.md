@@ -127,7 +127,7 @@ Every program that an assistant calls with a config, here called a block, checks
 ```
 
 - `faults` names all faults (the example above is shortened). `kind` is `missing`, `unknown`, `type`, `value`, `conflict` (two fields contradict each other) or `state` (what only the program itself can know, such as an ID that is already used).
-- `found` is cut when it is long. `example` is `null` where none fits. `field` is `null` where no field is meant.
+- `found` is cut when it is long, and a value that may be a key or a token is never shown, only its length. `example` is `null` where none fits. `field` is `null` where no field is meant.
 
 A block brings one JSON file: for each operation what it is for (`about`), its `input` in a small part of JSON Schema, and one right `example`. The check, the refusal and the empty form all come from this file. A block in Node.js uses `require('@cadence-garden/assistant-base/block').describe(<file>)`; one in Python, run by `cadence-assistant-base python`, uses `from cadence_block import describe`; one in a shell calls `cadence-assistant-base block check`. The words that a description may use stand at the top of `lib/block/block.cjs`; any other word in it is an error.
 
