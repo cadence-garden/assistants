@@ -207,3 +207,61 @@ test('accept-answer below another Gardener names the field for the card that cam
  assert.equal(r.j.status,'refused');assert.match(r.j.detail,/questionCard/);assert.equal(g.files(),before);
  assert.equal(send({questionCard:{...held.questionCard,asked_in_chat:{words:'May it be merged?',at:at(3)}}}).j.status,'resumed');
 });
+
+// A changed answer is never lost behind "already recorded": the same number, or a lower one, counts as a
+// repetition only with the same words, the same reading and the same person who decided.
+const numbered=(more={})=>({text:'Yes.',reading:'With tax.',decided_by:'the person',level:'red',basis:'asked',authority_source:'the person',reversible:true,how_to_undo:'a newer answer',answered_at:at(3),revision:1,...more});
+const CHANGES=[{text:'No.'},{reading:'Without tax.'},{decided_by:'Gardener'},{how_to_undo:'cannot be undone',reversible:false}];
+const number=(g,send,shown)=>{
+ assert.equal(send(numbered()).code,0);let kept=g.files();
+ const again=send(numbered());assert.deepEqual([again.code,again.j.ok,again.j.writes],[0,true,[]]);assert.equal(g.files(),kept);
+ for(const change of CHANGES){
+  const r=send(numbered(change));
+  assert.deepEqual([r.code,r.j.ok],[1,false],JSON.stringify([change,r.j]).slice(0,400));assert.equal(g.files(),kept,'nothing is saved');
+  assert.match(r.j.detail,/revision 2\b/);assert.equal(r.j.next_revision,2);
+ }
+ assert.equal(send(numbered({text:'No.',revision:2,supersedes:shown})).code,0);kept=g.files();
+ // The first answer once more is not what is saved now: the person may have gone back to it.
+ const back=send(numbered());assert.deepEqual([back.code,back.j.next_revision],[1,3],JSON.stringify(back.j).slice(0,300));assert.equal(g.files(),kept);
+};
+
+test('assignment-answer: a changed answer with an old number is refused with the number to give',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',false);
+ number(g,cardAnswer=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(4),cardAnswer})),'1');
+});
+
+test('assignment-answer: a question for the person keeps the same rule',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',true);
+ assert.equal(g.run('assignment-escalate','--spec',g.put('form.json',{requestId:'page',question:'q',askedInChat:'May it?',at:at(2)})).code,0);
+ const send=more=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(4),cardAnswer:numbered(more)}));
+ assert.equal(send().code,0);const kept=g.files(),r=send({text:'No.'});
+ assert.deepEqual([r.code,r.j.next_revision],[1,2]);assert.equal(g.files(),kept);
+});
+
+test('accept-answer: a changed answer with an old number is refused with the number to give',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');
+ assert.equal(g.run('accept-result','--spec',g.put('form.json',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
+  questionCard:{question:'With tax?',options:[{option:'Yes',consequence:'Tax is named'},{option:'No',consequence:'It is not'}],recommendation:{answer:'Yes',reason:'Usual',reversible:true}}})).j.status,'blocked-decision');
+ number(g,answer=>g.run('accept-answer','--spec',g.put('form.json',{requestId:'page',revision:'r1',at:at(4),answer})),1);
+});
+
+test('way: the person says the same as a saved answer of the Gardener, and that is saved as theirs',{skip:needBase},async t=>{
+ const g=await garden(t);g.task('page');g.ask('page','q',false);
+ assert.equal(g.api.relayAnswer({project:g.root,requestId:'page',question:'q',at:at(4),cardAnswer:numbered({decided_by:'Gardener',level:'green'})}).ok,true);
+ const kept=g.files(),form={kind:'answer',requestId:'page',question:'q',words:'Yes.',reading:'With tax.',how_to_undo:'a newer answer'},r=g.way(form);
+ assert.deepEqual([r.code,r.j.faults?.[0].field,r.j.form?.replaces],[1,'replaces',1],JSON.stringify(r.j).slice(0,300));assert.equal(g.files(),kept);
+ assert.equal(g.way(r.j.form).code,0);
+ const saved=g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard.answer;
+ assert.deepEqual([saved.decided_by,saved.revision],['the person',2]);
+ const again=g.way(form);assert.deepEqual([again.code,again.j.saved],[0,[]]);
+});
+
+test('parked --answered: words that it cannot keep are refused',{skip:needBase},async t=>{
+ const g=await garden(t);g.run('park','Shall the shop close?','--unattended','--run-id','night-1');
+ const key=g.run('parked').j.parked[0].key,before=g.files();
+ for(const extra of [['Yes, on Monday.'],['--answer','Yes, on Monday.'],['--text','Yes']]){
+  const r=g.run('parked','--answered',key,...extra);
+  assert.deepEqual([r.code,r.j.ok],[1,false],extra.join(' '));assert.match(r.j.detail,/not the words/);assert.equal(g.files(),before);
+ }
+ assert.equal(g.run('parked','--answered',key).code,0);
+});

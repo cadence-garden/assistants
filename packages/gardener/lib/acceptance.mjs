@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,chatClosed,askedInChat} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,chatClosed,oldNumber,askedInChat} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 
 // The question escalation card and its ticket-check rules, from the
@@ -241,7 +241,9 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const refusal=needsPerson(root,[{...card,human_escalation:escalation,asked_in_chat:above??card.asked_in_chat}],{request_id:card.request_id},{given:a,by:'accept-answer',field:'answer'});
  if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' Below another Gardener, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
  const current=card.answer;
- if(current&&a.revision===current.revision)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
+ const old=oldNumber(current,a,{requestId,request_id:card.request_id});
+ if(old?.refusal)return {...old.refusal,resume:null};
+ if(old)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||a.supersedes!==current.revision))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};
  if(humanEscalation&&typeof humanEscalation==='object')card.human_escalation=humanEscalation;
  if(above)card.asked_in_chat=above;

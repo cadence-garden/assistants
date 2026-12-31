@@ -478,7 +478,10 @@ try{
   // The question goes inline (`park "<question>" [--item --owner --why --options a,b]`) or in a --spec file.
   else if(command==='park'){const spec=flags.spec!==undefined?selectedJson(root,flags.spec):{question:positional.join(' ')||(typeof flags.question==='string'?flags.question:''),...(typeof flags.item==='string'?{item:flags.item}:{}),...(typeof flags.owner==='string'?{owner:flags.owner}:{}),...(typeof flags.why==='string'?{why:flags.why}:{}),...(typeof flags.recommendation==='string'?{recommendation:flags.recommendation}:{}),...(typeof flags.options==='string'?{options:flags.options.split(',').map(o=>o.trim()).filter(Boolean)}:{})};const r=park(root,unattended(),spec);out(r,r.ok?0:1);}
   // Outside of a run `parked` shows what is still open in every run; --answered <key> marks one as answered.
-  else if(command==='parked'){const u=unattended(),runId=typeof flags['run-id']==='string'?flags['run-id']:undefined,r=flags.answered!==undefined?answerParked(root,u,flags.answered,{runId}):parkedReport(root,u,{runId});out(r,r.ok?0:1);}
+  else if(command==='parked'){
+   const more=flags.answered===undefined?[]:[...positional,...Object.keys(flags).filter(k=>!['answered','project','run-id','unattended'].includes(k)).map(k=>'--'+k)];
+   if(more.length)out({ok:false,status:'returned-unexecuted',invalid:more,detail:'`parked --answered <key>` saves only that the question is answered, not the words. Nothing was saved. Use the answer in your work first, then send this with the key alone.',writes:[]},1);
+   else{const u=unattended(),runId=typeof flags['run-id']==='string'?flags['run-id']:undefined,r=flags.answered!==undefined?answerParked(root,u,flags.answered,{runId}):parkedReport(root,u,{runId});out(r,r.ok?0:1);}}
   else if(command==='way')usualWay(root);
   else if(command==='discover')out(discover({project:root}));
   else if(command==='children')out(children({project:root}));

@@ -601,7 +601,9 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
 
  if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  const current=card.answer;
- if(current&&given.revision<=current.revision)return {ok:true,status:'duplicate-ignored',detail:'This answer revision is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
+ const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id});
+ if(old?.refusal)return old.refusal;
+ if(old)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
  const notes=[...(card.answer_notes||[])];for(const n of incoming?.answer_notes||[])if(!notes.some(m=>JSON.stringify(m)===JSON.stringify(n)))notes.push(n);
  const holder=record.ticket.caller;
  notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
@@ -673,6 +675,18 @@ export function wrapV1Question(record,event){
   recommendation:{answer:'none',reason:'v1 sender supplied no options'},
   dedup_key:questionDedupKey({item,area,question:event.question}),
   callback:{required:true,return_to:asker,continuation:record.ticket?.outcome||record.requestId},chain:[],additions:[]};
+}
+// Does `given` say what is saved? Only then may its number be one that is used already. The time and
+// the numbers themselves do not make another answer.
+const SAID=['text','reading','decided_by','level','basis','authority_source','reversible','how_to_undo'];
+// null: `given` is new. Else either the repetition of the saved answer, or a changed one with an old
+// number, which is refused with the number to give.
+export function oldNumber(current,given,ids={}){
+ if(!current||given.revision>current.revision)return null;
+ const changed=SAID.filter(k=>(given[k]??null)!==(current[k]??null)),next=current.revision+1;
+ if(!changed.length)return {repeated:true};
+ return {refusal:{ok:false,status:'refused',reason:'answer-number-used',...ids,next_revision:next,changed:false,writes:[],
+  detail:`The saved answer is revision ${current.revision}, and this one differs in ${changed.join(', ')}. Nothing was saved. Send a changed answer with revision ${next} and supersedes ${current.revision}.`}};
 }
 function answerProblems(a){
  if(!a||typeof a!=='object'||Array.isArray(a))return ['answer'];

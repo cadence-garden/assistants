@@ -84,7 +84,7 @@ evidence links, decision and next owner.
   (`{requestId, revision, answer, humanEscalation?, at}`). The first answer
   resumes acceptance once, then rerun `accept-result` for that revision, or for the
   newer one if one was delivered meanwhile. A later
-  answer is applied through `how_to_undo`, with no second resume. A `red_reason`
+  answer needs the next `revision` and is applied through `how_to_undo`, with no second resume. A `red_reason`
   card is answered only by the person, after the Publisher's receipt (`humanEscalation`).
   Where the project takes the chat (`cadence.personQuestions` in `package.json` is `"chat"`, or
   is not there and `.cadence/publisher/bindings/` is missing or empty): ask the person in the

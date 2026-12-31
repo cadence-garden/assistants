@@ -273,7 +273,7 @@ function answerPerson({root,now,form}){
   return {ok:true,saved:written,next:`Send the text unchanged to ${to}${others.length?', and those in send_also to the others who asked the same':''}. Then tell the person.${extra.clearMark?` Then ${extra.clearMark}.`:''}`,
    send:{to,text:answerText(own,mine)},...(others.length?{send_also:others}:{}),...(extra.skippedRecords?{damaged:extra.skippedRecords}:{})};
  };
- if(!faults.length&&saved?.revision&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1))return deliver(record,[]);
+ if(!faults.length&&saved?.revision&&saved.decided_by===PERSON&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1))return deliver(record,[]);
  if(state.closed)return notOpen('a question of a task that is not closed.');
  if(saved&&replaces!==saved.revision){
   suggested=saved.revision;faults.unshift(fault('replaces',saved.text??saved.decided_by,`this question has a saved answer. To replace it, send this form with "replaces": ${saved.revision}`));
