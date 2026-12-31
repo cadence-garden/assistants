@@ -1,6 +1,7 @@
 'use strict';
 // Run from the root of either repository, on a clean CI checkout.
 // --scrum: the current folder is the repository of Agentic Scrum, already built (npm run build), with this one checked out in it or around it.
+// --scrum --composition: CADENCE_SMOKE_PART, such as 2/4, takes only that part of the smoke test files.
 // --scrum --complete: only the full form of the test of complete answers; CADENCE_COMPLETE_PART names the part.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,6 +17,14 @@ const gardener = path.join(assistants, 'gardener');
 const templates = require('./build-professions.cjs').plan().map(t => t.name);
 const packages = [path.join(assistants, 'assistant-base'), gardener, ...templates.map(name => path.join(assistants, name))];
 if (scrum) packages.push(path.join(scrum, 'agentic-scrum'));
+
+function smokePart(words) {
+  if (words === undefined) return [1, 1];
+  const [, part, parts] = /^([1-9]\d?)\/([1-9]\d?)$/.exec(words) ?? [];
+  assert(part && Number(part) <= Number(parts), `CADENCE_SMOKE_PART is ${JSON.stringify(words)}, expected a part such as 2/4`);
+  return [Number(part), Number(parts)];
+}
+smokePart(process.env.CADENCE_SMOKE_PART);
 
 const tarballs = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-tarballs-'));
 process.env.SMOKE_TARBALLS = tarballs;
@@ -53,8 +62,14 @@ if (!composition) {
 } else if (scrum) {
   const agentic = path.join(scrum, 'agentic-scrum');
   execFileSync(process.execPath, [path.join(agentic, 'scripts/compose-check.cjs'), garden], {stdio: 'inherit'});
+  // Each file belongs to exactly one part, so all parts together are the whole.
+  const [part, parts] = smokePart(process.env.CADENCE_SMOKE_PART);
+  const files = [gardener, agentic].flatMap(cwd => fs.readdirSync(path.join(cwd, 'tests/smoke')).filter(f => f.endsWith('.test.cjs')).sort().map(file => ({cwd, file: 'tests/smoke/' + file})));
+  const mine = files.filter((_, i) => i % parts === part - 1);
+  assert(mine.length, `part ${part} of ${parts} has no test file`);
   for (const cwd of [gardener, agentic]) {
-    execFileSync(process.execPath, ['--test', 'tests/smoke/*.test.cjs'], {cwd, stdio: 'inherit'});
+    const here = mine.filter(one => one.cwd === cwd).map(one => one.file);
+    if (here.length) execFileSync(process.execPath, ['--test', ...here], {cwd, stdio: 'inherit'});
   }
 } else {
   fs.writeFileSync(path.join(garden, 'AGENTS.md'), '# Garden\n\nThis project is a garden.\n');
