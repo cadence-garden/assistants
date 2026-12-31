@@ -127,8 +127,24 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   right owner. A changed `request_id` or `correlation_id` is a mismatch; a
   replayed `hop_id` with the same question returns the recorded state; an owner already in `chain[]`
   goes to `bindings.unresolved_owner`.
-- A matching open `dedup_key` at this holder links the asker (no second relay);
-  a closed one with the same `sources_checked` reuses its answer.
+- **Every card says who decides**, in `red_reason`: one word if only the person may (`merge`,
+  `release`, `security`, `protection`, `deletion`, `irreversible`, `external`, `money`,
+  `authority`), or `null` if you may. Without it, or with an empty text, the card comes back.
+  A `recommendation` with `reversible: false` is always for the person. A free-text `question`
+  is taken without it, but stays open until somebody says it (`who_decides: "not-said"`).
+- **You answer a question that says nothing**: read it, then give `red_reason` beside the answer:
+  `null` if you may decide, or the word. With the word the mark is saved and the answer is not.
+- **The word belongs to the matter**: the same item, area and question, in every task. Once it is
+  said, only the person answers all of them, also one asked again with `null`.
+- `perhaps-the-same-matter`: a question like this one is for the person. Compare them. If yours
+  is another matter, add `other_matter` with the IDs named; if not, or if you cannot tell, the word.
+- The same matter with the same `dedup_key`, open at this holder, links the asker (no second relay);
+  a closed one with the same `sources_checked` reuses its answer. The key alone links nothing.
+- **A yes of the person holds for one question only**, the one with that `request_id`. A question
+  for them is never linked and takes no earlier answer; `linkTo` is refused. `similar` in the reply
+  names the questions like it: put all of them to the person in one message, but record the asking
+  and the answer for each one, also after one "yes to all". `freed` names open questions that were
+  linked and now stand on their own: send each `relay` up, or at the top ask the person.
 - Answer with `cardAnswer` (decided_by, level, basis, authority_source,
   reversible, how_to_undo, answered_at, revision, supersedes) or pass the
   answered `questionCard` from above; each hop adds one `answer_notes` entry.
@@ -157,6 +173,9 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   `text` the person's words unchanged, `reading` how you understand them,
   `decided_by` "the person", `level` red, `answered_at` after the question. `way` with the
   form `answer` fills this in.
+- **A mark stays for good.** If the person says that such questions are yours, tell them plainly
+  that this version cannot save that yet: they are asked each time for this matter. Their answer
+  to the question is saved as always. If the mark was a mistake, a new `item` is another matter.
 - When an escalated card closes (answered, or `assignment-close` as
   `returned-unexecuted`, `closed-unanswered` or `declined`), `assignment-clear`
   returns the Publisher clear request, or lowers the mark to the highest open

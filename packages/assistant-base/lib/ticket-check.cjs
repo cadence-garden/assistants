@@ -14,7 +14,9 @@
 // A conditional row is required while its condition holds; filled while it does
 // not, the condition field is reported (a v2 `intent` without
 // `template_version: v2`). The value `unknown` passes, except in a
-// row whose contract says "never `unknown`" (the Intent card Objective). A
+// row whose contract says "never `unknown`" (the Intent card Objective). `null`
+// counts as missing, except in a row whose contract says "may be `null`": there the
+// field has to be on the card, and `null` is an answer. A
 // ticket.md carrying `<!-- ticket-check: no-paths -->` is a card that writes
 // nothing (Intent card, question card): it has no path gate.
 //
@@ -40,6 +42,7 @@ function rows(markdown) {
       required: /^yes$/i.test(cells[1]),
       when: when ? {field: key(when[1]), values: when[2].split(/,|\bor\b/).map(v => v.replace(/`/g, '').trim().toLowerCase()).filter(Boolean)} : null,
       neverUnknown: /never\s+`?unknown`?/i.test(cells[2]),
+      mayBeNull: /may be `null`/i.test(cells[2]),
     });
   }
   if (!result.some(r => r.required)) throw Error('ticket.md lists no required fields');
@@ -55,8 +58,8 @@ function ticketCheck(ticket, ticketMarkdown) {
   const missing = new Set();
   const holds = c => c.values.includes(String(ticket?.[c.field] ?? '').trim().toLowerCase());
   for (const row of rows(ticketMarkdown)) {
-    const value = ticket?.[row.field];
-    if ((row.required || (row.when && holds(row.when))) && !present(value)) missing.add(row.field);
+    const value = ticket?.[row.field], given = present(value) || (row.mayBeNull && value === null);
+    if ((row.required || (row.when && holds(row.when))) && !given) missing.add(row.field);
     else if (row.when && !holds(row.when) && present(value)) missing.add(row.when.field);
     if (row.neverUnknown && typeof value === 'string' && value.trim().toLowerCase() === 'unknown') missing.add(row.field);
   }

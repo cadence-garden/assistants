@@ -302,6 +302,7 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 | 2 | A chat below cannot be taken away again, and `targets` names no owner and no area for it | Leave it; nothing is sent to it by itself |
 | 2 | Saved messages are never removed | Keep `.cadence/questions/` out of git; the command warns when it is not |
 | 2 | When nobody up the chain can answer a question, no program says so | The question stays open; `question status` names it |
+| 3 | Two chats ask the same question that belongs to a person: the person gets both, because a yes holds for one question only | Answer each one; the words may be the same |
 | 3 | Every chat of the project can name another chat's address and read its questions | Put nothing secret into a question |
 
 **`question permission`**
@@ -316,7 +317,6 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 | 2 | Nobody can prove that a person said the words in the file | Read them before you put the entry into the settings |
 | 2 | A line `**Ended:**` that is taken out or misspelled is not noticed | End a permission by taking its entry out of the settings |
 | 2 | Everybody who asked gets your words and the exclusions with the answer | Record only what all assistants of the project may see |
-| 3 | The same question, asked again, gets the saved answer, also when the permission has ended | Name a new `item`, such as another version |
 | 3 | A chat that still runs version 0.2.0 refuses such an answer | Use one version in the whole project |
 | 3 | Words over two paragraphs, with quotation marks inside the first one, are cut there without an error | Look at the words that `permission-entry` shows |
 | 3 | A hard link to a file outside the project is not recognised | None needed: changed words end the permission all the same |

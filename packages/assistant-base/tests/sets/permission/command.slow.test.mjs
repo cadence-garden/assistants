@@ -185,15 +185,17 @@ test("M2-1 (N9 too) the whole way down: every field in each return, in every rec
   deepStrictEqual([messages, records.length - messages >= 3], [2, true], "two returns, and a record at each of the three stations");
   deepStrictEqual([TOP, WRITER, HELPER].map((station) => kinds(project.good(station, "status", { requestId: "q1" }))), [["permission"], ["permission"], ["permission"]]);
 }));
-test("M1-2 two askers of the same question at Top: both get the answer, and the same call again changes nothing", inProject((project) => {
+test("M1-2 two askers of the same question at Top: not linked, each gets the answer to its own question, and the same call again changes nothing", inProject((project) => {
   project.stations(WRITER, TOP, SECOND);
   project.atTop();
-  deepStrictEqual(project.pass(project.good(SECOND, "ask", question({ requestId: "q2" })), TOP).linkedTo, "q1");
-  const answered = project.good(TOP, "permission", byPermission());
-  deepStrictEqual(answered.messages.map(({ to, kind, card }) => [to, kind, card.question.requestId, show(card.answer)]).sort(), [[SECOND, "return", "q2", RECORDED], [WRITER, "return", "q1", RECORDED]]);
-  deepStrictEqual([WRITER, SECOND].map((station) => project.pass(answered, station).goesOn?.answer.text), [ANSWER.text, ANSWER.text]);
-  const saved = project.saved();
-  deepStrictEqual([project.good(TOP, "permission", byPermission()), project.saved()], [answered, saved]);
+  deepStrictEqual(project.pass(project.good(SECOND, "ask", question({ requestId: "q2" })), TOP).linkedTo, null);
+  for (const [requestId, station] of [["q1", WRITER], ["q2", SECOND]]) {
+    const answered = project.good(TOP, "permission", byPermission({ requestId }));
+    deepStrictEqual(answered.messages.map(({ to, kind, card }) => [to, kind, card.question.requestId, show(card.answer)]), [[station, "return", requestId, RECORDED]]);
+    deepStrictEqual(project.pass(answered, station).goesOn?.answer.text, ANSWER.text);
+    const saved = project.saved();
+    deepStrictEqual([project.good(TOP, "permission", byPermission({ requestId })), project.saved()], [answered, saved]);
+  }
 }));
 test("M4-1 in the state ask-person", inProject((project) => {
   project.stations(WRITER, TOP);

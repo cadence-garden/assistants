@@ -69,12 +69,14 @@ test("N8-1 the answer of an assistant to a red question: refused, also when it c
   deepStrictEqual(await chats.receive(WRITER, TOP, returned(call, permitted({ decidedBy: "assistant" }))), REFUSED);
   await stillOpen(chats, TOP, call, "q1", "passed-on");
 }));
-test("M1-1 two askers of the same question below Writer: the return goes down to both, whole", inChats(program, async (chats) => {
+test("M1-1 two askers of the same question below Writer: not linked, and the return goes down to the one that it is for, whole", inChats(program, async (chats) => {
   const call = await passedOn(chats);
   const second = { ...structuredClone(call.card), question: question({ requestId: "q9" }), callback: { owner: "Second", address: SECOND, up: WRITER }, chain: [] };
-  deepStrictEqual((await chats.good(WRITER, "receive", { from: SECOND, kind: "call", card: second })).linkedTo, "q1");
+  deepStrictEqual((await chats.good(WRITER, "receive", { from: SECOND, kind: "call", card: second })).linkedTo, null);
   const { messages } = await chats.good(WRITER, "receive", { from: TOP, ...returned(call, permitted()) });
-  deepStrictEqual(messages.map(({ to, kind, card: { answer } }) => [to, kind, show(answer)]).sort(), [[HELPER, "return", RECORDED], [SECOND, "return", RECORDED]]);
+  deepStrictEqual(messages.map(({ to, kind, card: { answer } }) => [to, kind, show(answer)]).sort(), [[HELPER, "return", RECORDED]]);
+  const { state } = await chats.good(WRITER, "status", { requestId: "q9" });
+  deepStrictEqual(["answered", "linked"].includes(state), false, state);
 }));
 test("M3-1 the person's word at Helper came first: the return by permission changes nothing there, no correction", inChats(program, async (chats) => {
   const call = await passedOn(chats);

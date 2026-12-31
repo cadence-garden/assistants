@@ -22,6 +22,7 @@ Validate with `cadence-assistant-base ticket-check <card.json> cards/question-ca
 | options | when kind is decision or preference | Two or more options with consequences, optional hybrid; none for fact or access |
 | preset | yes | Receiving owner, preset reference and revision |
 | recommendation | yes | Recommended answer and reason, or `none` with the reason for a pure fact question |
+| red_reason | yes | Who decides. Only a person: `merge`, `release`, `security`, `protection`, `deletion`, `irreversible`, `external`, `money` or `authority`. The one above may decide: `null`. It may be `null`, but never empty or left out |
 | stub_if_unanswered | no | Stub the asker would use; defaults to none (the step stays held) |
 | dedup_key | yes | sha256 of item, area and the question lowercased with whitespace collapsed; the deterministic candidate, and the receiving owner may also link by meaning |
 | callback | no | Defaults to required: true, return_to the asker, continuation the blocked_step |
@@ -35,9 +36,8 @@ Validate with `cadence-assistant-base ticket-check <card.json> cards/question-ca
 | chain | yes | Hop list, append-only |
 | additions | when forwarded | Append-only per-level context |
 | answer | when answered | decided_by, level, basis, authority_source, reversible, how_to_undo, answered_at, revision, supersedes |
-| human_escalation | when escalated | item, mark, publisher_receipt, raised_at |
+| human_escalation | when escalated | item, mark, publisher_receipt, raised_at; a question with a word in red_reason is answered only after the person was asked, here or in the chat |
 | answer_notes | when answered | Per hop on the way down: by, at, adopted, note |
 | missing_fields | when returned-unexecuted | Exact missing or invalid field names |
 | answer_history | when an answer was replaced | Earlier answers, unchanged |
 | linked_askers | when deduplicated | request_id, return_to, checkpoint_ref, linked_at; linked_by_judgement and reason when linked by meaning |
-| red_reason | when a red item | merge, release, security, irreversible, external, money or authority; answered only through human_escalation |

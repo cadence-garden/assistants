@@ -221,6 +221,9 @@ const isSkipped = (card, address) => card.skipped.some(one => one.address === ad
 // The one who sent this card as a call or a cancellation.
 const lastOf = card => card.chain.at(-1)?.address ?? card.callback.address;
 const dedupKey = ({ item, area, question }) => sha(`${item}|${area}|${question.toLowerCase().replace(/\s+/g, ' ').trim()}`);
+// The matter of a question: these three values, whatever else its card says.
+const plainWords = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
+const sameMatter = (a, b) => ['item', 'area', 'question'].every(name => plainWords(a[name]) === plainWords(b[name]));
 const sameQuestion = (a, b) => dedupKey(a) === dedupKey(b) && same(a.sourcesChecked, b.sourcesChecked) && a.redReason === b.redReason;
 
 // ---- what is saved ----
@@ -273,6 +276,15 @@ class Station {
     });
   }
 
+  // The word that this station knows for the same matter, although the question itself says `null`. A question that
+  // belongs to a person does not become an ordinary one by being asked again without its word.
+  remembered(q) {
+    if (q.card.question.redReason) return null;
+    return [...this.questions.values()].find(one => one.card.question.redReason && sameMatter(one.card.question, q.card.question))?.card.question.redReason ?? null;
+  }
+
+  personal(q) { return Boolean(q.card.question.redReason || this.remembered(q)); }
+
   // ---- the judgment ----
 
   targets(q) {
@@ -286,15 +298,17 @@ class Station {
     const { card } = q, targets = q.frames.length < NESTED ? this.targets(q) : [];
     const nested = q.frames.map(id => this.questions.get(id).card).map(one => ({ requestId: one.question.requestId, question: one.question.question, answer: one.answer, additions: one.additions }));
     return {
-      inputDigest: sha(JSON.stringify([card, nested])), permitted: [...(card.question.redReason ? [] : ['mine']), 'not-mine', ...(targets.length ? ['missing'] : [])],
+      inputDigest: sha(JSON.stringify([card, nested])), permitted: [...(card.question.redReason || this.remembered(q) ? [] : ['mine']), 'not-mine', ...(targets.length ? ['missing'] : [])],
       targets, unread: card.question.sourcesChecked.filter(one => ['unread', 'inaccessible'].includes(one.state)).map(one => one.source), card, nested,
     };
   }
 
   // ---- a question starts here ----
 
-  // The same question at this station: one with an answer, or the lead of an open one.
+  // The same question at this station: one with an answer, or the lead of an open one. None for a question that belongs to a
+  // person: what they say holds for the question with that ID and for no other, however like it another one is.
   twin(q) {
+    if (this.personal(q)) return null;
     const before = idsBefore(q.card);
     const others = [...this.questions.values()].filter(one => one !== q && !before.includes(one.id) && sameQuestion(one.card.question, q.card.question));
     // The one above takes no answer by a permission from here, so a call from there is judged for itself.
@@ -340,12 +354,14 @@ class Station {
 
   call(q) {
     if (!marked(q.card) && depth(q.card) > DEPTH) q.card.limit = 'depth';
+    // The word that only this station knows goes along, so that no station beyond answers for the person. It stays as it was first sent.
+    if (!q.called.length) q.sentWord = q.card.question.redReason ?? this.remembered(q);
     if (!q.called.includes(q.to)) q.called.push(q.to);
     Object.assign(q, { work: 'beyond', out: [{ to: q.to, kind: 'call', card: this.sent(q) }] });
   }
 
   // The card as it goes beyond: the way up to and with this station.
-  sent(q) { return structuredClone({ ...q.card, chain: q.card.chain.slice(0, this.position(q)) }); }
+  sent(q) { return structuredClone({ ...q.card, question: { ...q.card.question, redReason: q.sentWord ?? q.card.question.redReason }, chain: q.card.chain.slice(0, this.position(q)) }); }
   position(q) { return q.own ? 0 : q.hop === null ? q.card.chain.length : q.hop + 1; }
 
   // Not mine, without a further judgment: back to the one above who called, to the person at the top, or on up.
@@ -387,9 +403,16 @@ class Station {
     if (q.state === 'answered') { card.correction = true; if (back) this.sendBack(q); }
   }
 
-  // An answer for all who asked the same here. Words of a person also close what is still open beyond.
+  // An answer for all who asked the same here; for a question with a word only for itself. Words of a person also close what is still open beyond.
   settle(q, answer) {
     const lead = this.questions.get(q.group);
+    if (q.card.question.redReason) {
+      this.take(q, answer);
+      if (lead !== q) return;
+      if (answer.decidedBy === 'person') this.closeBeyond(q, { answer });
+      this.apart(q);
+      return;
+    }
     for (const one of this.members(q)) this.take(one, answer);
     if (answer.decidedBy === 'person') this.closeBeyond(lead, { answer });
   }
@@ -431,8 +454,17 @@ class Station {
 
   // ---- a question closes without an answer ----
 
+  // Version 0.6.0 and older linked questions that belong to a person. Each that hung on this one goes on by itself.
+  apart(lead) {
+    for (const one of this.hanging(lead)) {
+      Object.assign(one, { group: one.id, linkedTo: null, frames: [...lead.frames] });
+      this.work(one);
+    }
+  }
+
   // The first one that hangs on a closed lead takes its place.
   next(lead) {
+    if (lead.card.question.redReason) { this.apart(lead); return; }
     const [heir, ...rest] = this.hanging(lead);
     if (!heir) return;
     for (const one of [heir, ...rest]) Object.assign(one, { group: heir.id, linkedTo: one === heir ? null : heir.id });
@@ -443,6 +475,7 @@ class Station {
   close(q, end) {
     Object.assign(q, { state: 'cancelled', linkedTo: null, out: [] });
     const lead = this.questions.get(q.group);
+    if (q.card.question.redReason) { if (lead === q) { this.closeBeyond(q, end); this.apart(q); } else if (!LIVE.includes(lead.state) && !this.hanging(lead).length) this.closeBeyond(lead, end); return; }
     if (this.hanging(q).length) { if (lead === q && !q.work) this.next(q); } else this.closeBeyond(lead, end);
   }
 
@@ -577,7 +610,10 @@ const OPERATIONS = {
     checkCard(card);
     need(!permittedIn(card) || (kind === 'return' && s.isAbove(from, card.question.requestId)), 'an answer by a permission counts only as a return from above');
     const old = s.questions.get(card.question.requestId);
-    need(!old || same(old.card.question, card.question), `${card.question.requestId}: this ID stands for another question`);
+    // A station on the way may have added the word that this one does not have; a word that is here is never taken away.
+    const before = old?.card.question, word = before?.redReason, given = card.question.redReason;
+    const other = word === null ? given !== null && kind !== 'return' : given !== null && given !== word;
+    need(!old || (!other && same(before, { ...card.question, redReason: word })), `${card.question.requestId}: this ID stands for another question`);
     return { call: () => s.receiveCall(from, card), return: () => s.receiveReturn(from, card), cancel: () => s.receiveCancel(from, card) }[kind]();
   },
 
@@ -590,7 +626,7 @@ const OPERATIONS = {
     need(q.state === 'needs-judgment', `${q.id}: ${q.state}, no judgment is due`);
     const { inputDigest, permitted, targets, unread } = s.judgment(q);
     need(input.inputDigest === inputDigest, `${q.id}: judged for another state of the question`);
-    need(permitted.includes(route), `${q.id}: ${route} is not offered here`);
+    need(permitted.includes(route), `${q.id}: ${route} is not offered here${route === 'mine' && s.remembered(q) ? `; the same question was asked here with redReason ${s.remembered(q)}, so only a person answers it` : ''}`);
     need(text(input.reason), 'reason: missing');
     ({ mine: judgedMine, 'not-mine': judgedNotMine, missing: judgedMissing })[route](s, q, input, { targets, unread });
     q.judged = input;
@@ -613,6 +649,7 @@ const OPERATIONS = {
     const q = s.get(input.requestId), { answer, permission, touches, notCovered } = input;
     if (same(q.permitted, input)) return q.id;
     need(s.up === null, 'permission: only the station at the top answers by a permission');
+    need(!s.remembered(q), `${q.id}: a permission answers only a question with a redReason. The same question was asked here with redReason ${s.remembered(q)}, so only a person answers this one`);
     checkReason(q.card.question.redReason);
     // An own question of the top is out at a chat below, or came back from there with "not mine".
     need([...(q.own ? ['asked', 'returned-not-mine'] : []), 'needs-judgment', 'ask-person'].includes(q.state), `${q.id}: ${q.state}, no answer by a permission is due`);
@@ -634,7 +671,7 @@ const OPERATIONS = {
       permission: { id, file: entry.file, words: found.words, wordsSha256: found.wordsSha256, notCovered: { text: found.notCovered, applies: false } }, touches,
     });
     // Whoever still works on it below is told to stop, without the answer: a permission counts only from above, as a return.
-    s.closeBeyond(s.questions.get(q.group), { withdrawn: { reason: 'the one who asked has an answer by a permission', by: s.me.address, at: s.now } });
+    s.closeBeyond(q, { withdrawn: { reason: 'the one who asked has an answer by a permission', by: s.me.address, at: s.now } });
     q.permitted = input;
     return q.id;
   },

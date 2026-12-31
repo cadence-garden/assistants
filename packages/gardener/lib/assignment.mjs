@@ -13,6 +13,7 @@ import {children} from './project.mjs';
 import {knownRoleIds,roleKey} from './role.mjs';
 import {loadInstalledPlant} from './plant-package.mjs';
 import {differing,cardDiffering,otherContent,sameContent} from './known-key.mjs';
+import {Marks,nodesOf,itemOf,matterOf,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
 import {validatePreferences,ticketPreferences} from './preferences.mjs';
 import {testHandoff} from './execution-mode.mjs';
 import {delegationTrace,validDelegation,queueBinding,historyBinding,boundCheckpoint,DEFAULT_REWORK_LIMIT} from './delegation-unit.mjs';
@@ -230,11 +231,14 @@ export function checkedAssignment(root,requestId){
   return {failure:{ok:false,status:'binding-mismatch',requestId,detail:error.message,responsibility:'sender',writes:[]}};
  }
 }
-// The only writer of these records, so what it refuses no command can save, now or later: on a card that
-// belongs to the person, or is linked to one that does (personCards), any answer but the person's own, and that
-// one too while neither the Publisher's receipt nor the record of the chat is there. An answer in the file already is left alone.
+// The only writer of these records, so what it refuses no command can save, now or later: an answer without a
+// word on who decides, any answer but the person's own on a question that belongs to the person, or on one that
+// is the same matter or linked to it, and that one too while no proof is there that the person was asked; an answer
+// on what is perhaps the same matter; and a record in which a mark has gone. What is in the file already is left alone.
 export function saveAssignments(root,records){
- for(const record of records){const problem=answerWithoutPerson(root,record,records);if(problem)throw Object.assign(Error(`Nothing was saved. ${problem}`),{code:'PERSON_NOT_ASKED'});}
+ const marks=marksOf(root,records);
+ for(const node of marks.nodes)if(records.includes(node.record))writeWord(node);
+ for(const record of records){const problem=unsaveable(root,marks,record);if(problem)throw Object.assign(Error(`Nothing was saved. ${problem.detail}`),{code:problem.code});}
  return records.map(record=>{
   if(record.schemaVersion===2)record.historyBinding=historyBinding(record);
   const file=output(root,recordPath(record.requestId));fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -243,24 +247,35 @@ export function saveAssignments(root,records){
  });
 }
 export const saveAssignment=(root,record)=>saveAssignments(root,[record])[0];
-// Every question card of a record with all that answers it: from the job itself and from its acceptance.
-const questionsOf=record=>[
- ...(record?.history||[]).filter(h=>h.questionCard).map(h=>({key:'question '+h.id,card:h.questionCard,short:h.answeredV1===true,lines:record.history.filter(l=>['answer','answer-revision'].includes(l.kind)&&l.question===h.id)})),
- ...(record?.dispositions||[]).flatMap((d,i)=>d.questionCard?[{key:'acceptance question '+(i+1),card:d.questionCard,short:false,lines:[]}]:[])];
-function answerWithoutPerson(root,record,together){
- let saved=null,all=null;
+// All marks, with the records in hand in place of the saved ones.
+export function marksOf(root,inHand=[]){
+ const damaged=[],held=new Set(inHand.map(r=>r.requestId)),other=r=>!held.has(r.requestId);
+ return new Marks([...inHand,...ledger(root,new Set(),damaged).filter(other)],damaged.filter(other));
+}
+// An open question that is marked in another way than by its word gets the word, so that nothing later takes the mark away.
+function writeWord({entry,card,at}){
+ const word=ownWord(card);
+ if(!word||card.red_from||card.red_reason===word||card.answer||card.closure||entry.answeredV1)return;
+ card.red_reason=word;card.red_reason_said={by:'the program',at};
+}
+const linesOf=(record,entry)=>(record.history||[]).filter(l=>['answer','answer-revision'].includes(l.kind)&&l.question===entry.id);
+function unsaveable(root,marks,record){
+ let saved=null;
  try{saved=JSON.parse(fs.readFileSync(output(root,recordPath(record.requestId)),'utf8'));}catch{}
- const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),before=new Map(questionsOf(saved).map(q=>[q.key,q]));
- for(const {key,card,short,lines} of questionsOf(record)){
-  const was=before.get(key),answer=card.answer&&!same(card.answer,was?.card.answer)?card.answer:null,added=lines.filter(l=>!was?.lines.some(o=>same(o,l))),shortened=short&&!was?.short;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),before=new Map(nodesOf(saved).map(n=>[n.key,n])),now=marks.nodes.filter(n=>n.record===record);
+ for(const was of before.values()){
+  if(!wordOn(was.card)||now.some(n=>n.key===was.key&&wordOn(n.card)))continue;
+  return {code:'MARK_GONE',detail:`Job ${record.requestId}, ${was.key}: its mark (${wordOn(was.card)}) would be gone, and a mark stays.`};
+ }
+ for(const node of now){
+  const {card,entry,key}=node,was=before.get(key),answer=card.answer&&!same(card.answer,was?.card.answer)?card.answer:null;
+  const old=was?linesOf(saved,was.entry):[],added=(record.history||[]).includes(entry)?linesOf(record,entry).filter(l=>!old.some(o=>same(o,l))):[],shortened=entry.answeredV1===true&&!was?.entry.answeredV1;
   if(!answer&&!added.length&&!shortened)continue;
-  // What is saved counts beside what comes now, so that no command can take the mark away.
-  const theirs=personCards(all??=[...together,...ledger(root)],card);
-  if(!theirs.length)continue;
-  const only=`Job ${record.requestId}, ${key}: only the person answers it (${theirs[0].red_reason})`,refusal=needsPerson(root,theirs,{request_id:card.request_id},{given:card.answer});
-  if(refusal)return `${only}. ${refusal.detail}`;
-  if(shortened||added.some(l=>l.stub||l.answeredBy!==PERSON||l.answer!==card.answer.text||l.revision!==card.answer.revision))
-   return `${only}. Send their words with assignment-answer as cardAnswer.`;
+  const mark=marks.mark(node),only=mark?`Job ${record.requestId}, ${key}: only the person answers it (${mark.red_reason})`:`Job ${record.requestId}, ${key}`;
+  const refusal=answerRefusal(root,marks,node,{ids:{},given:card.answer});
+  if(refusal)return {code:{'red-item-needs-human-escalation':'PERSON_NOT_ASKED','perhaps-the-same-matter':'PERHAPS_THE_SAME_MATTER'}[refusal.reason]??'WHO_DECIDES_NOT_SAID',detail:`${only}. ${refusal.detail}`};
+  if(mark&&(shortened||added.some(l=>l.stub||l.answeredBy!==PERSON||l.answer!==card.answer.text||l.revision!==card.answer.revision)))
+   return {code:'PERSON_NOT_ASKED',detail:`${only}. Send their words with assignment-answer as cardAnswer.`};
  }
  return null;
 }
@@ -398,7 +413,7 @@ const ASK_ANEW='The first question stays. If this one takes its place and the fi
 // that is opened again; null if none waits. A yellow answer that the person only sees keeps nobody waiting.
 export function openFirst(record,state=assignmentState(record)){
  const steps=record.history.filter(h=>h.event==='blocked'&&(h.questionCard?!h.answeredV1&&!cardClosed(h.questionCard)&&!(h.questionCard.answer&&h.questionCard.human_escalation?.level==='yellow'):state.openQuestion?.eventId===h.id))
-  .map(h=>!h.questionCard?`answer ${h.id} with assignment-answer`:h.linkedTo?`answer ${h.linkedTo.eventId} of ${h.linkedTo.requestId}, to which ${h.id} is linked, or close ${h.id} with assignment-close`:`answer question ${h.id} or close it with assignment-close`);
+  .map(h=>!h.questionCard?`answer ${h.id} with assignment-answer`:h.linkedTo?`answer ${h.linkedTo.eventId} of ${h.linkedTo.requestId}, to which ${h.id} is linked (if only the person decides it: answer ${h.id} itself), or close ${h.id} with assignment-close`:`answer question ${h.id} or close it with assignment-close`);
  return steps.length?steps.join('; '):null;
 }
 // How an event that repeats a known ID or revision with other content can still be saved without harm to the task.
@@ -436,7 +451,8 @@ export function recordEvent({project,requestId,event}){
      (e.event!==prior.event||e.revision!==prior.revision||e.evidence!==prior.evidence||
       (e.owner!==undefined&&e.owner!==prior.owner)))
    return {ok:false,status:'event-conflict',eventId:e.id,detail:eventWay(e.event,assignmentState(record),record,prior),changed:false,writes:[]};
-  const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
+  if(wordAdded(prior.questionCard,e.questionCard))return addWord(root,record,prior,e.questionCard,{eventId:e.id});
+  const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(prior.questionCard?.red_reason===e.red_reason?[]:differing(prior,e,['red_reason'])),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
   // Only a question keeps who sent it and over which hop. Another event drops both, so they say nothing here.
   const state=assignmentState(record),fields=['event','evidence','owner',...['sender','hop'].filter(k=>prior[k]!==undefined)];
   const other=otherContent(`Event ${e.id}`,[...differing(prior,e,fields),...asked],eventWay(e.event,state,record,prior),{eventId:e.id,state});
@@ -467,15 +483,15 @@ export function recordEvent({project,requestId,event}){
  if(pinned){entry.revision=e.revision;entry.owner=e.owner??before.owner;}
  record.history.push(entry);
  if(received?.mode==='reused')record.history.push({id:`${e.id}:answer`,kind:'answer',requestId,question:e.id,answer:received.card.answer.text??null,answeredBy:received.card.answer.decided_by,at:e.at,revision:received.card.answer.revision,reused:true});
- const [file]=saveAssignments(root,[record,...(received?.linkedRecord?[received.linkedRecord]:[])]),state=assignmentState(record);
- const writes=[file,...(received?.linkedRecord?[output(root,recordPath(received.linkedRecord.requestId))]:[])];
+ const [file,...others]=saveAssignments(root,[...new Set([record,...(received?.linkedRecord?[received.linkedRecord]:[])])]),state=assignmentState(record);
+ const writes=[file,...others];
  // Relay one hop: to the immediate caller's route, addressed to the upstream ticket.
  // A question card adds the holder's additions[] entry and keeps the plain question
  // for v1 callers; request_id and correlationId stay unchanged. The worker and revision
  // of this hop are named as reported: on the upstream ticket they set no owner and no pin.
  const upstream={to:record.callbacks.route,requestId:record.parent?.requestId||null,correlationId:record.correlationId,event:e.event,eventId:e.id,evidence:e.evidence,...(entry.question?{question:entry.question}:{}),
   ...(pinned?{reportedRevision:entry.revision,reportedBy:entry.owner}:{}),
-  ...(received?{questionCard:{...entry.questionCard,additions:[...entry.questionCard.additions,{by:entry.holder,at:e.at,context:text(e.addition)?e.addition:'forwarded as received',sources_checked_added:[],recommendation:entry.questionCard.recommendation}]}}:{})};
+  ...(received?{questionCard:cardUp(entry,entry.questionCard,e.at,e.addition)}:{})};
  // A blocked question is held here first: this Gardener answers it within its own
  // authority (assignment-answer) and sends the relay up only when it cannot. A
  // question card is always held and answered back (callback on by default),
@@ -502,41 +518,61 @@ const wentToPerson=card=>Boolean(card?.red_reason)&&askedByReceipt(card.human_es
 // When the person was asked, as the card shows it; null where it does not.
 const askingOf=card=>wentToPerson(card)?{at:card.human_escalation.raised_at}:card?.red_reason?askedInChat(card):null;
 const entriesWithCard=r=>[...(r.history||[]),...(r.dispositions||[])].filter(e=>e.questionCard);
-const cardsOf=(records,requestId)=>!requestId?[]:records.flatMap(entriesWithCard).map(e=>e.questionCard).filter(c=>c.request_id===requestId);
-const plainWords=q=>String(q??'').toLowerCase().replace(/\s+/g,' ').trim();
-const sameQuestion=(a,b)=>plainWords(a.question)===plainWords(b.question)&&(a.request_id===b.request_id||a.dedup_key===b.dedup_key);
-// Proof stands on the card itself. It is taken over only from a card that asks this very question:
-// another copy of the same card, or one with the same key and the same words.
-function takeOverProof(card,others){
- if(!card?.red_reason||wentToPerson(card))return;
- const same=others.filter(c=>c&&c!==card&&c.red_reason&&sameQuestion(c,card)),receipt=same.find(wentToPerson);
+// Two copies of one question. Only then was the person asked both at once: a yes holds for the question with its
+// request_id, and never for one that is only like it.
+const sameQuestion=(a,b)=>Boolean(a.id)&&a.id===b.id&&plainWords(a.card.question)===plainWords(b.card.question);
+// Proof stands on the card itself. It is taken over only from a card that asks this very question.
+function takeOverProof(card,node,others){
+ if(!card.red_reason||wentToPerson(card))return;
+ const same=others.filter(o=>o!==node&&!o.damaged&&sameQuestion(o,node)).map(o=>wordOn(o.card)?{...o.card,red_reason:o.card.red_reason||wordOn(o.card)}:null).filter(Boolean),receipt=same.find(wentToPerson);
  if(receipt){card.human_escalation=structuredClone(receipt.human_escalation);return;}
  const chat=askedInChat(card)?null:same.map(askedInChat).filter(Boolean).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))[0];
  if(chat)card.asked_in_chat={...chat};
 }
-function takeOverReasons(cards,records){
- for(const c of cards){
-  const reason=cardsOf(records,c.request_id).find(x=>x.red_reason)?.red_reason;
-  if(!c.red_reason&&reason)c.red_reason=reason;
- }
- for(const c of cards)takeOverProof(c,[...cards,...cardsOf(records,c.request_id)]);
+// The card with the word that holds for it and with the proof that it may take over. A copy, unless `card` is given.
+function withProof(marks,node,first,card=structuredClone(node.card)){
+ const mark=marks.mark(node);if(!mark)return card;
+ if(!marks.active(node)||!isWord(card.red_reason))card.red_reason=mark.red_reason;
+ takeOverProof(card,node,[...(first&&first!==node?[first]:[]),...(marks.byId.get(node.id)??[])]);
+ return card;
 }
-// The one question before any answer is saved: which cards that belong to the person does it touch? Looked at
-// are all copies of the card and every card that is linked to it or took over its answer, in both directions
-// and over several steps. The
-// writer of the records asks this for every answer, whatever command brought it; the commands ask it before,
-// to say what to do. `records`: those in hand first, then the ledger. The cards come back as copies.
-function personCards(records,card){
- const all=records.flatMap(entriesWithCard),ids=new Set([card.request_id]);
- for(let size=0;size!==ids.size;){
-  size=ids.size;
-  for(const {questionCard:{request_id:own},linkedTo,reusedFrom} of all){
-   const other=(linkedTo??reusedFrom)?.request_id;if(other&&(ids.has(own)||ids.has(other)))ids.add(own).add(other);
-  }
+// The one question before any answer is saved: may this answer stand on this question and on those that are linked
+// to it (`askers`)? null: yes. The writer of the records asks it for every answer, whatever command brought it; the
+// commands ask it before, to say what to do. It changes nothing.
+function answerRefusal(root,marks,node,{askers=[],ids,given,redReason,otherMatter=[],...how}){
+ const mark=marks.mark(node),refuse=more=>({ok:false,status:'refused',...more,...ids,changed:false,writes:[]});
+ if(mark){
+  const refusal=needsPerson(root,[node,...askers].map(n=>withProof(marks,n,node)),ids,{given,...how});if(!refusal)return null;
+  const own=marks.active(node),source=mark.request_id??node.id,before=marks.before(node);
+  return {...refusal,...ids,red_reason:mark.red_reason,red_from:{request_id:source,red_reason:mark.red_reason,at:mark.at??null},...(before.length?{answered_before:before}:{}),
+   detail:[`Only the person answers this question (${mark.red_reason}). The mark comes from ${source}.`,
+    ...(!own&&source!==node.id&&Date.parse(mark.at)>Date.parse(node.at)?[`Put ${source} to the person, or send this question anew with the word.`]:[]),node.entry.questionCard?refusal.detail:'This question was saved without a card, so no answer of the person can be saved for it. Send it as a new event with a question card and the word.',
+    ...(before.length?[`Answered before the mark, and that stands: ${before.map(b=>b.request_id).join(', ')}.`]:[])].join(' ')};
  }
- const cards=structuredClone([card,...all.map(e=>e.questionCard).filter(c=>c!==card&&ids.has(c.request_id))]);
- takeOverReasons(cards,[{history:cards.map(questionCard=>({questionCard}))}]);
- return cards.filter(c=>c.red_reason);
+ const unsaid=redReason===undefined&&!marks.said(node),all=[node,...askers].flatMap(n=>marks.perhaps(n)),questions=all.filter((q,i)=>!otherMatter.includes(q.request_id)&&all.findIndex(x=>x.request_id===q.request_id)===i);
+ if(!unsaid&&!questions.length)return null;
+ return refuse({reason:unsaid?'who-decides-not-said':'perhaps-the-same-matter',...(questions.length?{questions}:{}),detail:[...(unsaid?[TEXT_B]:[]),...(questions.length?[TEXT_D]:[])].join(' ')});
+}
+// The same for a command: with what stands beside the answer. `red_reason`: null, or a word, which saves the mark and not
+// the answer. `other_matter`: the questions that are another matter. What is said is written on the cards, in memory.
+export function answerGate(root,marks,node,{askers=[],ids,given,redReason,otherMatter,who,ask='`assignment-escalate`',...how}){
+ const missing=[...(redReason!==undefined&&redReason!==null&&!isWord(redReason)?['red_reason']:[]),...(otherMatter!==undefined&&(!Array.isArray(otherMatter)||!otherMatter.every(text))?['other_matter']:[])];
+ if(missing.length)return {ok:false,status:'returned-unexecuted',missing,...ids,...(missing.includes('red_reason')?{detail:TEXT_A}:{}),changed:false,writes:[]};
+ const at=new Date().toISOString(),{card,entry}=node,said={by:who,at};
+ if(isWord(redReason)&&!marks.active(node)){
+  const refused={ok:false,status:'refused',reason:marks.said(node)?'red-item-needs-human-escalation':'who-decides-not-said',...ids,red_reason:redReason};
+  if(!entry.questionCard)return {...refused,detail:'This question was saved without a card, so it cannot hold the mark. Send it as a new event with a question card and the word. Nothing was saved.',changed:false,writes:[]};
+  giveWord(node,redReason,who,at);
+  const up=node.record.parent&&entry.event==='blocked';
+  return {...refused,detail:`${TEXT_B_WORD}${ask}.${up?' Below another Gardener, send relay to your caller Gardener instead.':''}`,...(up?{relay:upstreamOf(node.record,entry,cardUp(entry,card,at))}:{}),...freedBy(marks,node),changed:true,writes:saveAssignments(root,[node.record])};
+ }
+ const refusal=answerRefusal(root,marks,node,{askers,ids,given,redReason,otherMatter,...how});
+ if(refusal)return refusal;
+ if(marks.mark(node)){for(const n of [node,...askers]){const own=marks.active(n);withProof(marks,n,node,n.card);if(!own)markFromMatter(marks,n);}return null;}
+ const write=(n,field,value)=>{n.card[field]=value;if(!n.entry.questionCard)n.entry[field]=value;};
+ if(redReason===null&&!Object.hasOwn(card,'red_reason')){write(node,'red_reason',null);write(node,'red_reason_said',said);}
+ for(const n of [node,...askers]){const other=marks.perhaps(n).filter(q=>otherMatter?.includes(q.request_id));if(other.length)write(n,'other_matter',[...(n.card.other_matter??[]),...other.map(q=>({request_id:q.request_id,...said}))]);}
+ return null;
 }
 const BINDINGS='.cadence/publisher/bindings';
 // Read from the project each time: 'yes', 'no', or 'unknown' when the folder cannot be read.
@@ -562,7 +598,7 @@ function statedWay(root){
 const chatOpen=root=>{const s=statedWay(root);return s.way==='chat'||!s.way&&!s.wrong&&publisherThere(root)==='no';};
 // What a closed way through the chat has to say: the faulty value, or the setting that is not there.
 export const chatClosed=root=>{const s=statedWay(root);return s.wrong??(s.way?'':`Without a receipt: if this project puts such questions to the person in the chat, it states that with ${SETTING}: "chat". That is the person's decision.`);};
-const PERSON='the person';
+export const PERSON='the person';
 // What an answer lacks to be the person's own answer to what was asked. A receipt without a time only
 // asks for some time of the answer.
 const personAnswerGaps=(given,asked)=>[[given?.decided_by===PERSON,'decided_by: "the person"'],[given?.level==='red','level: "red"'],[text(given?.text),'text: the words of the person'],[text(given?.reading),'reading: how you understand them'],
@@ -576,11 +612,11 @@ export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field
   const asked=askingOf(red),receipt=wentToPerson(red);
   if(other&&below&&!asked)return refuse(`This answer would reach a linked card that asks the person something else (${red.red_reason}). Close ${ids.request_id} with assignment-close, then send both questions up, each on its own.`);
   const {wrong:faulty}=statedWay(root);if(faulty)return refuse(faulty);
-  if(!receipt&&!chatOpen(root))return refuse(`A card carrying red_reason (${red.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt. ${chatClosed(root)}`.trim());
-  if(!given)return refuse(receipt?`Only the person answers this card (${red.red_reason}). Send the person's words as ${field}; this short form never answers it.`:`Only the person answers this card (${red.red_reason}). Put it to the person in the chat, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
-  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
+  if(!receipt&&!chatOpen(root))return refuse(`It is answered only with the top Gardener's human_escalation and its Publisher receipt. ${chatClosed(root)}`.trim());
+  if(!given)return refuse(receipt?`Send the person's words as ${field}; this short form never answers it.`:`Put it to the person in the chat, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
+  if(!asked)return refuse(`Ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
   const wrong=personAnswerGaps(given,asked);
-  if(wrong.length)return refuse(`Only the person answers this card (${red.red_reason}). Their answer needs in ${field}: ${wrong.join('; ')}.`);
+  if(wrong.length)return refuse(`Their answer needs in ${field}: ${wrong.join('; ')}.`);
  }
  return null;
 }
@@ -594,30 +630,67 @@ export function askInChat(root,card,words,at){
  card.asked_in_chat={words,at};
  return {asked:card.asked_in_chat};
 }
-// Every asker that the answer to this entry reaches too. `records`: the ledger.
-export const linkedAskers=(records,entry)=>!entry.questionCard?[]:records.flatMap(record=>(record.history||[]).filter(h=>h.linkedTo?.request_id===entry.questionCard.request_id&&h.holder===entry.holder).map(h=>({requestId:record.requestId,record,entry:h})));
+// Every asker that the answer to this entry reaches too, and the question to which this one is linked, if its answer
+// comes from there. `marks`: made with the record of this entry in hand, or read once for a list of records.
+export const linkedAskers=(marks,entry)=>marks.askersOf(nodeIn(marks,entry)).map(({record,entry})=>({requestId:record.requestId,record,entry}));
+export const linkOf=(marks,entry)=>marks.tied(nodeIn(marks,entry));
+const nodeIn=(marks,entry)=>marks.nodeOf(entry)??marks.nodes.find(n=>!n.damaged&&n.entry.id===entry.id&&n.id===entry.questionCard?.request_id&&n.entry.hopId===entry.hopId)??{entry,card:entry.questionCard??{},id:null};
+// Questions that are like this one, for the person's one message. Each still gets its own asking and its own answer.
+const stateOfNode=({record,entry,card})=>card.answer||entry.answeredV1?'answered':card.closure||entry.cardOutcome==='closed-unanswered'||assignmentState(record).closed?'closed':'open';
+export function similarTo(marks,node){
+ const like=marks.nodes.filter(n=>!n.damaged&&n.id&&n.id!==node.id&&(marks.all.get(n)===marks.all.get(node)||text(node.card.dedup_key)&&n.card.dedup_key===node.card.dedup_key));
+ if(!marks.personal(node)&&!like.some(n=>marks.personal(n)))return {};
+ const similar=like.filter((n,i)=>like.findIndex(x=>x.id===n.id)===i).map(n=>({request_id:n.id,item:itemOf(n.record,n.entry,n.card),question:n.card.question,state:stateOfNode(n)}));
+ return similar.length?{similar}:{};
+}
+// The card as this holder sends it on: with its line in additions[], and the word of the matter.
+const cardUp=(entry,card,at,addition)=>({...card,additions:[...(card.additions??[]),{by:entry.holder,at,context:text(addition)?addition:'forwarded as received',sources_checked_added:[],recommendation:card.recommendation}]});
+// Open questions that were linked, and are on their own because the matter belongs to the person: each has to be put to
+// them by itself, so it gets its finished card and its next step. Without the question that the call is about.
+export function freedBy(marks,node){
+ const broken=n=>n.entry.linkedTo&&n.entry.linkedTo.request_id!==n.id&&marks.link(n)&&!marks.tied(n),ends=new Set();
+ for(const n of marks.nodes)if(broken(n)&&marks.all.get(n)===marks.all.get(node)){ends.add(n);for(const to of marks.byId.get(n.entry.linkedTo.request_id)??[])ends.add(to);}
+ const freed=[...ends].filter(n=>!n.damaged&&n!==node&&n.id!==node.id&&n.entry.event==='blocked'&&stateOfNode(n)==='open').map(n=>{
+  const {record,entry}=n,own=structuredClone(n.card);markFromMatter(marks,n,own);const questionCard=cardUp(entry,own,new Date().toISOString()),at={requestId:record.requestId,question:entry.id,request_id:n.id,questionCard};
+  return record.parent?{...at,relay:upstreamOf(record,entry,questionCard),next:'Only the person answers it, and no answer to another question does. Send relay to your caller Gardener.'}
+   :{...at,next:'Only the person answers it, and no answer to another question does. Ask them and record that with assignment-escalate (requestId and question as here).'};
+ });
+ return freed.length?{freed}:{};
+}
+const upstreamOf=(record,entry,questionCard)=>({to:record.callbacks.route,requestId:record.parent?.requestId||null,correlationId:record.correlationId,event:entry.event,eventId:entry.id,evidence:entry.evidence,...(entry.question?{question:entry.question}:{}),questionCard});
 // The linked askers that a crash left without the saved answer. The answer's own line names whom it was given
 // to: who linked later, whose question was closed or whose task ended does not get it by a repetition.
 export function lackingAskers(record,entry,askers){
  const {answer}=entry.questionCard,line=record.history.findLast(h=>['answer','answer-revision'].includes(h.kind)&&h.question===entry.id&&h.revision===answer?.revision);
  return askers.filter(a=>line?.askers?.some(x=>x.requestId===a.record.requestId&&x.question===a.entry.id)&&!a.entry.questionCard.closure&&!a.record.history.some(h=>h.kind==='answer'&&h.question===a.entry.id&&h.revision===undefined&&!h.stub&&!h.linkedFrom)&&!sameContent(a.entry.questionCard.answer,answer)&&!assignmentState(a.record).closed);
 }
-// The same question for a command outside this file.
-export const cardsForPerson=(root,record,card)=>personCards([record,...ledger(root)],card);
+const marksFor=new WeakMap();
+// The marks for a list of records that was read from this project; read once for each list.
+export function marksIn(root,records){
+ if(!marksFor.has(records))marksFor.set(records,marksOf(root));
+ return marksFor.get(records);
+}
 // Who may answer this entry: `personOnly`, `put` (the person was asked and it counts), and the refusal
-// of `given`. It reads only; the proof that a card takes over is set on copies.
+// of `given`. It reads only. `records`: the ledger; its marks are read once for each list.
 export function personCheck(root,records,record,entry,given){
- const red=entry.questionCard?personCards(records,entry.questionCard):[];
- const refusal=needsPerson(root,red,{requestId:record.requestId,request_id:entry.questionCard?.request_id},{given});
- return {personOnly:red.length>0,put:red.length>0&&!refusal&&red.every(askingOf),refusal};
+ const marks=marksIn(root,records),node=marks.nodes.find(n=>!n.damaged&&n.record.requestId===record.requestId&&n.entry.id===entry.id&&n.entry.event===entry.event);
+ if(!node)return {personOnly:false,put:false,refusal:null};
+ const personOnly=Boolean(marks.mark(node)),refusal=answerRefusal(root,marks,node,{ids:{requestId:record.requestId,request_id:node.id??undefined},given});
+ return {personOnly,put:personOnly&&!refusal&&Boolean(askingOf(withProof(marks,node))),refusal};
 }
 
+// The person's answer below another Gardener: only what came down with the card counts, and other words beside it are refused.
+export function otherThanAbove(card,given,sent,way,ids){
+ const differs=[...changes(given,sent),...(given.revision===sent.revision?[]:['revision'])];
+ return differs.length?{ok:false,status:'refused',reason:'known-key-other-content',...ids,request_id:card.request_id,differs,changed:false,writes:[],
+  detail:`The answer to ${card.request_id} came down with its card, and this one differs in ${differs.join(', ')}. Nothing was saved. Only the words of the person as they came down count. ${way}`}:null;
+}
 // Relay an answer back to the same owner that asked. A v1 answer is plain text
 // (`answer`, `answeredBy`). A card answer (`cardAnswer`, or the answered
 // `questionCard` relayed from above) carries the complete answer block; it resumes
 // the asker once, reaches every linked asker, and a later revision replaces it
 // (answer_history[]) without a second resume.
-export function relayAnswer({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted}){
+export function relayAnswer({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted,red_reason:redReason,other_matter:otherMatter}){
  const root=projectRoot(project),incoming=questionCard&&typeof questionCard==='object'?questionCard:null;
  let given=cardAnswer??incoming?.answer;
  if(Number.isInteger(given?.supersedes))given={...given,supersedes:String(given.supersedes)};
@@ -629,15 +702,17 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   // A later question of the same task that is linked to this one hides it, but gets the same answer.
   const hidden=open&&waits(entry)&&record.history.some(h=>h.id===open.eventId&&h.linkedTo?.requestId===requestId&&h.linkedTo.eventId===question);
   if(!open||open.eventId!==question&&!hidden)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
-  const skipped=new Set(),saved=ledger(root,skipped),own=entry?.questionCard,reason=incoming?.red_reason;
-  if(own&&!own.red_reason&&reason)own.red_reason=reason;
+  const skipped=new Set(),own=entry?.questionCard,reason=incoming?.red_reason;
+  ledger(root,skipped);
+  if(own&&reason&&!wordOn(own))takeWord(own,incoming,record);
   // Everybody who asked the same and still waits gets the short answer too.
   // One copy of each task: several of its questions can be linked.
   const loaded=new Map([[requestId,record]]),load=id=>{if(!loaded.has(id))loaded.set(id,readAssignment(root,id));return loaded.get(id);};
-  const all=!own||entry.linkedTo?[]:linkedAskers(saved,entry).map(l=>{const rec=load(l.requestId),ent=rec.history.find(h=>h.id===l.entry.id);
+  const before=own&&marksOf(root,[record]),all=!own||linkOf(before,entry)?[]:linkedAskers(before,entry).map(l=>{const rec=load(l.requestId),ent=rec.history.find(h=>h.id===l.entry.id);
    return {rec,ent,line:rec.history.find(h=>h.kind==='answer'&&h.question===ent.id&&h.linkedFrom?.requestId===requestId&&h.linkedFrom.question===question)};}).filter(({rec})=>!assignmentState(rec).closed);
   const askers=all.filter(({ent})=>waits(ent)),reached=all.filter(a=>a.line);
-  const refusal=needsPerson(root,own?personCards([...loaded.values(),...saved],own):reason?[{red_reason:reason}]:[],{requestId,...(entry?.questionCard?{request_id:entry.questionCard.request_id}:{})});
+  if(!own&&reason)return needsPerson(root,[{red_reason:reason}],{requestId});
+  const marks=marksOf(root,[...loaded.values()]),refusal=answerGate(root,marks,marks.nodeOf(entry),{askers:askers.map(a=>marks.nodeOf(a.ent)),ids:{requestId,...(own?{request_id:own.request_id}:{})},redReason,otherMatter,who:record.ticket.caller});
   if(refusal)return refusal;
   // A stop left this answer with a part of the askers: only the same words may end the work.
   const other=reached.find(a=>a.line.answer!==answer);
@@ -667,29 +742,36 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  const card=entry.questionCard;
  if(incoming&&incoming.request_id!==card.request_id)return {ok:false,status:'request-id-mismatch',expected:card.request_id,received:incoming.request_id,writes:[]};
  if(incoming&&incoming.correlation_id!==card.correlation_id)return {ok:false,status:'correlation-id-mismatch',expected:card.correlation_id,received:incoming.correlation_id,writes:[]};
- if(entry.linkedTo)return {ok:false,status:'linked-asker',detail:'This asker is linked to an open card; answer that card and the answer reaches every linked asker.',linkedTo:entry.linkedTo,writes:[]};
+ const skipped=new Set();ledger(root,skipped);
+ if(incoming?.red_reason&&!wordOn(card))takeWord(card,incoming,record);
+ const linkedNow=marksOf(root,[record]);
+ if(linkOf(linkedNow,entry))return {ok:false,status:'linked-asker',detail:'This asker is linked to an open card; answer that card and the answer reaches every linked asker.',linkedTo:entry.linkedTo,writes:[]};
  // Adopt the top Gardener's escalation from the card relayed down, never invent one: the top
  // Gardener itself has no card from above, only what it recorded.
- if(!card.red_reason&&incoming?.red_reason)card.red_reason=incoming.red_reason;
  if(record.parent&&hasReceipt(incoming)&&(!card.human_escalation||card.red_reason&&!wentToPerson(card)))card.human_escalation=incoming.human_escalation;
  if(record.parent&&!card.asked_in_chat&&askedInChat(incoming))card.asked_in_chat=incoming.asked_in_chat;
- const skipped=new Set(),saved=ledger(root,skipped),askers=linkedAskers(saved,entry).map(l=>{const rec=load(l.requestId);return {rec,ent:rec.history.find(x=>x.id===l.entry.id)};});
- const cards=[card,...askers.map(a=>a.ent.questionCard)];
- takeOverReasons(cards,saved);
- const theirs=personCards([...records.values(),...saved],card),refusal=needsPerson(root,theirs,{requestId,request_id:card.request_id},{given,below:Boolean(record.parent)});
- if(refusal)return refusal;
+ const askers=linkedAskers(linkedNow,entry).map(l=>{const rec=load(l.requestId);return {rec,ent:rec.history.find(x=>x.id===l.entry.id)};});
+ const marks=marksOf(root,[...records.values()]),node=marks.nodeOf(entry),theirs=Boolean(marks.mark(node));
+ // Below another Gardener the person's answer is the one that came down with the card.
+ if(theirs&&record.parent&&incoming?.answer){
+  const beside={...given,...(!cardAnswer&&text(answer)?{text:answer}:{}),...(text(answeredBy)?{decided_by:answeredBy}:{})},other=otherThanAbove(card,beside,incoming.answer,'Send the card alone.',{requestId});if(other)return other;
+ }
  // The words and the name are the person's, whatever stands beside the cardAnswer.
- if(theirs.length){plain=given.text;by=given.decided_by;}
-
- if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
+ if(theirs){plain=given.text;by=given.decided_by;}
  const current=card.answer;
  const old=oldNumber(current,{...given,text:plain},{requestId,request_id:card.request_id},[...(card.answers_before||[]),...(card.answer_history||[])]);
+ // A crash between two files can leave a linked asker without the answer: the repetition brings it there.
+ const behind=old?.repeated?lackingAskers(record,entry,askers.map(a=>({...a,record:a.rec,entry:a.ent}))):[];
+ if(!(old?.repeated&&!behind.length)){
+  const refusal=answerGate(root,marks,node,{askers:askers.map(a=>marks.nodeOf(a.ent)),ids:{requestId,request_id:card.request_id},given,redReason,otherMatter,who:record.ticket.caller,below:Boolean(record.parent)});
+  if(refusal)return refusal;
+ }
+
+ if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  if(old?.refusal)return old.refusal;
- const kept=card.answer_notes||[],unsaved=old?[...(text(note)&&!kept.some(n=>n.note===note)?['note']:[]),...((incoming?.answer_notes||[]).some(n=>!kept.some(m=>sameContent(m,n)))?['answer_notes']:[])]:[];
+ const kept=card.answer_notes||[],unsaved=old?[...(text(redReason)&&!marks.active(node)?.own?['red_reason']:[]),...(text(note)&&!kept.some(n=>n.note===note)?['note']:[]),...((incoming?.answer_notes||[]).some(n=>!kept.some(m=>sameContent(m,n)))?['answer_notes']:[])]:[];
  const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes "${current?.revision}".`,{requestId,request_id:card.request_id,next_revision:current?.revision+1});
  if(other)return other;
- // A crash between two files can leave a linked asker without the answer: the repetition brings it there.
- const behind=old?lackingAskers(record,entry,askers.map(a=>({...a,record:a.rec,entry:a.ent}))):[];
  if(old&&!behind.length)return {ok:true,status:'duplicate-ignored',detail:'This answer is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
  const notes=[...(card.answer_notes||[])];for(const n of incoming?.answer_notes||[])if(!notes.some(m=>JSON.stringify(m)===JSON.stringify(n)))notes.push(n);
  const holder=record.ticket.caller;
@@ -710,14 +792,29 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  if(!old){apply(record,entry,next);if(askers.length)record.history.at(-1).askers=askers.map(({rec,ent})=>({requestId:rec.requestId,question:ent.id}));}
  // Every linked asker (same dedup_key or linked by judgement at this holder) gets every revision.
  for(const {rec,ent} of old?behind:askers)apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
+ const left=marks.personal(node)?freedBy(marks,node):{};
  const writes=[...new Set(saveAssignments(root,[...records.values()]))];
- if(old)return {ok:true,status:'linked-askers-completed',detail:'This answer was recorded already, but not for every linked asker. Now it is.',request_id:card.request_id,revision:given.revision,state:assignmentState(record),linked:deliveries,...skippedRecords(skipped),writes};
+ if(old)return {ok:true,status:'linked-askers-completed',detail:'This answer was recorded already, but not for every linked asker. Now it is.',request_id:card.request_id,revision:given.revision,state:assignmentState(record),linked:deliveries,...left,...skippedRecords(skipped),writes};
  const [own,...linked]=deliveries;
- return {ok:true,status:current?'answer-replaced':'answer-relayed',to:own.to,resumed:own.resumed,request_id:card.request_id,revision:given.revision,state:assignmentState(record),relay:own.relay,linked,...skippedRecords(skipped),
+ return {ok:true,status:current?'answer-replaced':'answer-relayed',to:own.to,resumed:own.resumed,request_id:card.request_id,revision:given.revision,state:assignmentState(record),relay:own.relay,linked,...left,...skippedRecords(skipped),
   ...(given.level==='yellow'&&!current?{forwardForView:'yellow answer under ownership: also forward the card one hop up for the person\'s view (the top Gardener sets the advisory attention mark through Publisher)'}:{}),
   ...(current?{apply:`apply through how_to_undo: ${current.how_to_undo}`}:{}),
   ...(next.human_escalation&&!record.parent&&cardClosed(next)?{clearMark:'the card is closed: have Publisher clear or lower the attention mark (assignment-clear)'}:{}),
   record:output(root,recordPath(requestId)),writes};
+}
+
+// A word that comes down with a card from above.
+// The same card once more, and only its word is new: a word can always be added, also after the card went up without it.
+const wordAdded=(saved,now)=>Boolean(saved&&isWord(now?.red_reason)&&!wordOn(saved)&&!cardDiffering(saved,now).some(k=>k!=='questionCard.red_reason'));
+function addWord(root,{requestId},{id},incoming,more){
+ const record=readAssignment(root,requestId),entry=record.history.find(h=>h.id===id),marks=marksOf(root,[record]),node=marks.nodeOf(entry);
+ takeWord(entry.questionCard,incoming,record);
+ return {ok:true,status:'word-added',...more,request_id:entry.questionCard.request_id,red_reason:entry.questionCard.red_reason,detail:`This question was here already. Its word is saved now, and only the person answers it.${record.parent?' Send relay to your caller Gardener, also if you sent the question up before.':''}`,
+  ...(record.parent?{relay:upstreamOf(record,entry,cardUp(entry,entry.questionCard,new Date().toISOString()))}:{}),...freedBy(marks,node),changed:true,writes:[saveAssignment(root,record)],state:assignmentState(record)};
+}
+function takeWord(card,incoming,record){
+ card.red_reason=isWord(incoming.red_reason)?incoming.red_reason:'authority';card.red_reason_said={by:record.callbacks?.route??'above',at:new Date().toISOString()};
+ if(incoming.red_from&&typeof incoming.red_from==='object')card.red_from=structuredClone(incoming.red_from);
 }
 
 // --- Question cards on the relay ----
@@ -748,6 +845,7 @@ export function validateQuestionCard(card){
  if(card.callback!==undefined&&(!card.callback||typeof card.callback!=='object'))missing.add('callback');
  else if(card.callback?.required===false&&!text(card.callback.reason))missing.add('callback.reason');
  if(Array.isArray(card.sources_checked)&&card.sources_checked.some(s=>!s||!text(s.source)||!SOURCE_STATES.includes(s.state)||!text(s.finding)))missing.add('sources_checked');
+ if(card.red_reason!==null&&!isWord(card.red_reason))missing.add('red_reason');
  if(text(card.kind)&&!KINDS.includes(card.kind))missing.add('kind');
  if(text(card.request_id)&&!ID.test(card.request_id))missing.add('request_id');
  if(card.holding&&typeof card.holding==='object'&&card.holding.answer_by!==undefined&&Number.isNaN(Date.parse(card.holding.answer_by)))missing.add('holding.answer_by');
@@ -756,6 +854,7 @@ export function validateQuestionCard(card){
 }
 // a v1 sender's free-text question wrapped into a valid card by the receiver.
 export function wrapV1Question(record,event){
+ // The address of a session is no item: two tasks of one session would be the same matter.
  const item=record.confirmation?.assignment||record.requestId,area=record.ticket?.scope||'unknown',asker=record.confirmation?.receiver;
  const candidate=`${record.requestId}/${event.id}`,request_id=ID.test(candidate)?candidate:`v1-${digest(candidate)}`;
  return {request_id,correlation_id:record.correlationId,upstream_request_id:record.requestId,
@@ -765,7 +864,7 @@ export function wrapV1Question(record,event){
   sources_checked:Array.isArray(event.sources_checked)&&event.sources_checked.length?event.sources_checked:[{source:'v1 sender',state:'absent',finding:'not supplied'}],options:[],
   preset:{owner:record.ticket?.caller,ref:QUESTION_CARD_PRESET,revision:'v1'},
   recommendation:{answer:'none',reason:'v1 sender supplied no options'},
-  dedup_key:questionDedupKey({item,area,question:event.question}),
+  dedup_key:questionDedupKey({item:record.requestId,area,question:event.question}),matter_item:record.requestId,...(event.red_reason!==undefined?{red_reason:event.red_reason}:{}),
   callback:{required:true,return_to:asker,continuation:record.ticket?.outcome||record.requestId},chain:[],additions:[]};
 }
 // Does `given` say what is saved? Only then may its number be one that is used already. The time and
@@ -799,12 +898,12 @@ function answerProblems(a){
 }
 // Every readable record. A damaged one never blocks another job: it is left out and its
 // request ID (its file name when the ID cannot be read) goes into `skipped`, which the
-// calling operation reports as skippedRecords.
-export function ledger(root,skipped=new Set()){
+// calling operation reports as skippedRecords. One that is still JSON goes into `damaged`: its marks count.
+export function ledger(root,skipped=new Set(),damaged=[]){
  const dir=output(root,BASE);if(!stat(dir)?.isDirectory())return [];
  return fs.readdirSync(dir).filter(f=>f.endsWith('.json')).sort().flatMap(f=>{
   const source=fs.readFileSync(path.join(dir,f),'utf8');
-  try{const record=JSON.parse(source);if(validDelegation(record))return [record];}catch{}
+  try{const record=JSON.parse(source);let valid=false;try{valid=validDelegation(record);}catch{}if(valid)return [record];if(record&&typeof record==='object')damaged.push(record);}catch{}
   const id=/"requestId"\s*:\s*"([^"\\]+)"/.exec(source)?.[1];
   skipped.add(id&&digest(id)+'.json'===f?id:f);return [];
  });
@@ -833,12 +932,13 @@ function ownedAreas(root,record){
  return [...new Set([record.ticket?.scope,...ids].filter(text))];
 }
 
-// Dedup: an open card with this dedup_key held by this receiving owner, or else
-// the latest closed one. Scoped to one holder's ledger; never spans parents.
-export function openQuestionByKey(root,holder,dedupKey,skipped){
- const base=projectRoot(root);let closed=null;
- for(const record of ledger(base,skipped))for(const h of record.history||[]){
-  if(h.event!=='blocked'||!h.questionCard||h.linkedTo||h.reusedFrom||h.answeredV1||h.holder!==holder||h.questionCard.dedup_key!==dedupKey)continue;
+// Dedup: an open card of the same matter with the same dedup_key held by this receiving owner, or else the latest
+// closed one. The key alone, written by the asker, links nothing. Scoped to one holder's ledger; never spans parents.
+export function openQuestionByKey(root,holder,node,skipped,marks=marksOf(projectRoot(root))){
+ const base=projectRoot(root),records=ledger(base,skipped);let closed=null;
+ for(const record of records)for(const h of record.history||[]){
+  if(h.event!=='blocked'||!h.questionCard||linkOf(marks,h)||h.reusedFrom||h.answeredV1||h.holder!==holder)continue;
+  if(h.questionCard.request_id!==node.id&&(h.questionCard.dedup_key!==node.card.dedup_key||matterOf(record,h)!==node.matter))continue;
   const match={requestId:record.requestId,eventId:h.id,request_id:h.questionCard.request_id,holder,card:h.questionCard};
   if(!cardClosed(h.questionCard))return {...match,state:'open'};
   if(!h.questionCard.answer)continue;
@@ -855,12 +955,19 @@ function receiveCard(root,record,e){
  if(!HOP_KINDS.includes(kind))return stop({ok:false,status:'returned-unexecuted',missing:[],invalid:['event.hop: up or area']});
  if(kind==='area'&&!text(e.sender))return stop({ok:false,status:'returned-unexecuted',missing:['event.sender']});
  let card,wrapped=false;
- if(e.questionCard===undefined){card=wrapV1Question(record,e);wrapped=true;}
+ const says=more=>stop({ok:false,status:'returned-unexecuted',missing:['red_reason'],detail:TEXT_A,...more});
+ if(e.questionCard===undefined){
+  card=wrapV1Question(record,e);wrapped=true;
+  if(e.red_reason!==undefined&&e.red_reason!==null&&!isWord(e.red_reason))return says({requestId:card.request_id,request_id:card.request_id,to:text(e.sender)?e.sender:asker,responsibility:'sender'});
+ }
  else{
   // Returned unexecuted: nothing is recorded, so the resent card (same request_id) is validated again.
-  const check=validateQuestionCard(e.questionCard);
+  card=e.questionCard&&typeof e.questionCard==='object'?structuredClone(e.questionCard):e.questionCard;
+  // What cannot be undone is for the person, also where the asker says nothing or null.
+  if(card?.recommendation?.reversible===false&&(card.red_reason===undefined||card.red_reason===null||typeof card.red_reason==='string'&&!card.red_reason.trim()))card.red_reason='irreversible';
+  const check=validateQuestionCard(card);
+  if(!check.ok&&check.missing.includes('red_reason'))return says({missing:check.missing,requestId:check.request_id,request_id:check.request_id,to:text(e.sender)?e.sender:asker,responsibility:'sender'});
   if(!check.ok)return stop({ok:false,status:'returned-unexecuted',requestId:check.request_id,missing:check.missing,to:text(e.sender)?e.sender:asker,responsibility:'sender'});
-  card=structuredClone(e.questionCard);
  }
  card.chain=Array.isArray(card.chain)?card.chain:[];card.additions=Array.isArray(card.additions)?card.additions:[];
  card.callback={required:true,return_to:asker,continuation:card.holding?.blocked_step,...(card.callback||{})};
@@ -880,53 +987,85 @@ function receiveCard(root,record,e){
   const areas=ownedAreas(root,record);
   if(!areas.includes(card.area))return stop({ok:false,status:'returned-unexecuted',reason:SENDER_NOT_CHILD,requestId:card.request_id,missing:[],sender,area:card.area,rightOwner:`the owner of area ${card.area} (${holder} owns ${areas.join(', ')||'no area'})`,responsibility:'sender'});
  }
+ // What only a holder writes does not come in with a question: who said what.
+ for(const k of OWN_FIELDS)delete card[k];
+ if(!text(card.matter_item)){if(text(card.origin?.item))delete card.matter_item;else card.matter_item=record.requestId;}
+ if(card.red_from!==undefined&&(!card.red_from||typeof card.red_from!=='object'||Array.isArray(card.red_from)))delete card.red_from;
+ if(card.red_from&&!isWord(card.red_reason))card.red_reason=isWord(card.red_from.red_reason)?card.red_from.red_reason:'authority';
+ if(Object.hasOwn(card,'red_reason'))card.red_reason_said={by:sender,at:new Date().toISOString()};
+ // The question as it would stand here, among all that are saved.
+ const pending={id:e.id,event:'blocked',at:e.at,questionCard:card,...(wrapped?{wrappedFromV1:true}:{})},look=()=>{const seen=marksOf(root,[{...record,history:[...record.history,pending]}]);return {marks:seen,node:seen.nodeOf(pending)};};
+ let {marks,node}=look();const copies=()=>(marks.byId.get(card.request_id)??[]).filter(n=>n!==node);
+ // What was asked at level red is the person's, also where the receipt itself does not count here.
+ if(ownWord(card)&&!isWord(card.red_reason))card.red_reason=ownWord(card);
  // Only the top Gardener records that the person was asked: a receipt that comes with a question
  // counts only when the ledger holds it for this card with the same words, and as it stands there.
- const kept=text(card.human_escalation?.publisher_receipt)&&cardsOf(ledger(root,skipped),card.request_id).find(c=>sameQuestion(c,card)&&c.human_escalation?.publisher_receipt===card.human_escalation.publisher_receipt);
+ const kept=text(card.human_escalation?.publisher_receipt)&&copies().find(n=>!n.damaged&&sameQuestion(n,node)&&n.card.human_escalation?.publisher_receipt===card.human_escalation.publisher_receipt)?.card;
  if(kept)card.human_escalation=structuredClone(kept.human_escalation);else delete card.human_escalation;
  delete card.asked_in_chat;
- // Nor is a question for the person answered or closed by the one who asks it.
- const reason=card.red_reason??cardsOf(ledger(root),card.request_id).find(c=>c.red_reason)?.red_reason;
- if(reason){delete card.answer;delete card.closure;}
- const hopId=`${card.request_id}/h${card.chain.length+1}`;
+ const hopId=`${card.request_id}/h${card.chain.length+1}`,similar=similarTo(marks,node);
  // Replay: the same request_id and hop_id returns the recorded state; never forwards twice.
  for(const other of ledger(root))for(const h of other.history||[])if(h.hopId===hopId&&h.questionCard?.request_id===card.request_id)
-  return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),ASK_ANEW,{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
+  if(wordAdded(h.questionCard,e.questionCard))return stop(addWord(root,other,h,e.questionCard,{hopId}));
+   else return stop(otherContent(`Question ${card.request_id}`,cardDiffering(h.questionCard,e.questionCard??{}),ASK_ANEW,{request_id:card.request_id,recorded:{requestId:other.requestId,eventId:h.id}})??{ok:true,status:'replay',request_id:card.request_id,hopId,recorded:{requestId:other.requestId,eventId:h.id},state:assignmentState(other)});
+ // The number of a question for the person stands for exactly what they are asked: nothing else comes in under it.
+ const twin=copies().map(n=>({n,differs:n.damaged||!marks.personal(n)&&!marks.personal(node)?[]:['question','options','recommendation'].filter(k=>k==='question'?plainWords(n.card[k])!==plainWords(card[k]):!sameContent(n.card[k]??null,card[k]??null))})).find(c=>c.differs.length);
+ if(twin)return stop(otherContent(`Question ${card.request_id}`,twin.differs,ASK_ANEW,{request_id:card.request_id,recorded:{requestId:twin.n.record.requestId,eventId:twin.n.entry.id}}));
+ const reason=marks.active(node)?.own?ownWord(card):copies().map(n=>marks.active(n)).find(m=>m?.own)?.red_reason;
+ markFromMatter(marks,node);
+ // The last look: with its link it may belong to a marked matter. Nor is a question for the person answered or
+ // closed by the one who asks it, and no answer comes in that could not be saved here.
+ const done=result=>{
+  Object.assign(pending,{...(result.entry.linkedTo?{linkedTo:result.entry.linkedTo}:{}),...(result.entry.reusedFrom?{reusedFrom:result.entry.reusedFrom}:{})});
+  ({marks,node}=look());markFromMatter(marks,node);
+  const mark=marks.mark(node),before=mark?marks.before(node):[];
+  if(mark)delete card.closure;
+  if(card.answer&&result.mode!=='reused'&&answerRefusal(root,marks,node,{ids:{},given:card.answer}))delete card.answer;
+  return {...result,report:{...result.report,
+   ...(!marks.said(node)?{who_decides:'not-said',detail:'Nobody has said who decides this question. It is saved and open. Say it beside the answer, with red_reason: null, or the word if only the person may. Passed on up without that, its card comes back.'}:{}),
+   ...(before.length?{answered_before:before}:{}),...similar,...(marks.personal(node)?freedBy(marks,node):{})}};
+ };
  const base={questionCard:card,holder,sender,hop:kind,...(wrapped?{wrappedFromV1:true}:{})};
  // No repeated owner: the hop is not added; the card goes to bindings.unresolved_owner.
- if(card.chain.some(h=>h?.owner===holder))return {card,mode:'unresolved',status:'unresolved-owner',entry:{...base,unresolvedOwner:true},
-  report:{...skippedRecords(skipped),unresolvedOwner:{binding:'bindings.unresolved_owner',owner:holder,request_id:card.request_id,chain:card.chain.map(h=>h.owner)},gap:{to:sender,detail:`${holder} is already in chain[]; the asker's step stays held until bindings.unresolved_owner names the owner.`}}};
+ if(card.chain.some(h=>h?.owner===holder))return done({card,mode:'unresolved',status:'unresolved-owner',entry:{...base,unresolvedOwner:true},
+  report:{...skippedRecords(skipped),unresolvedOwner:{binding:'bindings.unresolved_owner',owner:holder,request_id:card.request_id,chain:card.chain.map(h=>h.owner)},gap:{to:sender,detail:`${holder} is already in chain[]; the asker's step stays held until bindings.unresolved_owner names the owner.`}}});
  card.chain.push({hop_id:hopId,owner:holder,received_at:e.at,kind});
  const full={...base,hopId};
  const judged=e.linkTo&&typeof e.linkTo==='object'&&text(e.linkTo.request_id)?e.linkTo:null;
- let match=openQuestionByKey(root,holder,card.dedup_key,skipped);
+ let match=openQuestionByKey(root,holder,node,skipped,marks);
  if(judged){
   if(!text(judged.reason))return stop({ok:false,status:'returned-unexecuted',missing:['event.linkTo.reason']});
   match=null;
-  for(const other of ledger(root))for(const h of other.history||[])if(!match&&h.holder===holder&&!h.linkedTo&&h.questionCard?.request_id===judged.request_id&&!cardClosed(h.questionCard))match={requestId:other.requestId,eventId:h.id,request_id:judged.request_id,card:h.questionCard,state:'open'};
+  const records=ledger(root);
+  for(const other of records)for(const h of other.history||[])if(!match&&h.holder===holder&&!linkOf(marks,h)&&h.questionCard?.request_id===judged.request_id&&!cardClosed(h.questionCard))match={requestId:other.requestId,eventId:h.id,request_id:judged.request_id,card:h.questionCard,state:'open'};
+  const theirs=[node,...(marks.byId.get(judged.request_id)??[])].find(n=>marks.personal(n));
+  if(theirs)return stop({ok:false,status:'refused',reason:'red-item-needs-human-escalation',request_id:card.request_id,detail:`${theirs.id} belongs to the person. Their answer holds for one question only. Send it without \`linkTo\`.`,...similar});
   if(!match)return stop({ok:false,status:'no-open-card',detail:`${holder} holds no open card ${judged.request_id} to link by judgement.`});
  }
- // A question for the person waits only with one for the person that asks the same, and takes
- // only an answer that was given after the person was asked.
- const afterAsking=c=>wentToPerson(c)&&!personAnswerGaps(c.answer,askingOf(c)).length;
- const ordinary=Boolean(reason&&match&&(!sameQuestion(card,match.card)||(match.state==='open'?!match.card.red_reason:!afterAsking(match.card))));
- if(ordinary&&judged)return stop({ok:false,status:'refused',reason:'red-item-needs-human-escalation',request_id:card.request_id,detail:`This card carries red_reason (${reason}) and ${match.request_id} is an ordinary card or asks something else. Send it without linkTo.`});
+ // A question for the person waits with no other and takes no other answer: only a copy
+ // with the same request_id shares both, and only an answer that was given after the person was asked.
+ const matched=match&&marks.nodes.find(n=>!n.damaged&&n.record.requestId===match.requestId&&n.entry.id===match.eventId&&n.entry.questionCard);
+ if(match&&match.request_id!==card.request_id&&[node,matched].some(n=>marks.personal(n)))match=null;
+ const afterAsking=n=>{const c=withProof(marks,n);return Boolean(askingOf(c))&&!personAnswerGaps(c.answer,askingOf(c)).length;};
+ const ordinary=Boolean(match&&!judged&&(marks.active(node)?.red_reason??reason)&&(!sameQuestion(node,matched)||(match.state==='open'?!marks.active(matched):!afterAsking(matched))));
  if(ordinary)match=match.state==='closed'?{...match,ordinary}:null;
  if(match?.state==='open'){
   const target=match.requestId===record.requestId?record:readAssignment(root,match.requestId),held=target.history.find(h=>h.id===match.eventId);
-  if(personCards(ledger(root),held.questionCard).length)delete card.answer;
   held.questionCard.linked_askers=[...(held.questionCard.linked_askers||[]),{request_id:card.request_id,return_to:card.callback.return_to,checkpoint_ref:card.holding?.checkpoint_ref,linked_at:e.at,...(judged?{linked_by_judgement:true,reason:judged.reason}:{})}];
-  return {card,mode:'linked',status:'linked',entry:{...full,linkedTo:{requestId:match.requestId,eventId:match.eventId,request_id:match.request_id,...(judged?{linked_by_judgement:true,reason:judged.reason}:{})}},
-   linkedRecord:target===record?null:target,report:{...skippedRecords(skipped),linked:{to:match.request_id,detail:'Linked to the open card this owner holds; no second relay. Every answer revision reaches this asker.'}}};
+  return done({card,mode:'linked',status:'linked',entry:{...full,linkedTo:{requestId:match.requestId,eventId:match.eventId,request_id:match.request_id,...(judged?{linked_by_judgement:true,reason:judged.reason}:{})}},
+   linkedRecord:target===record?null:target,report:{...skippedRecords(skipped),linked:{to:match.request_id,detail:'Linked to the open card this owner holds; no second relay. Every answer revision reaches this asker.'}}});
  }
  // A damaged record may hold a newer answer or the open card: then nothing is reused.
- const takes=()=>!needsPerson(root,personCards([{history:[{questionCard:card,reusedFrom:{request_id:match.request_id}}]},...ledger(root)],card),{},{given:match.card.answer});
+ const takes=()=>{
+  pending.reusedFrom={request_id:match.request_id,requestId:match.requestId,eventId:match.eventId};const seen=look();
+  const refused=answerRefusal(root,seen.marks,seen.node,{ids:{},given:match.card.answer});delete pending.reusedFrom;return !refused;
+ };
  if(match?.state==='closed'&&!match.ordinary&&!skipped.size&&takes()&&sameBasis(card.sources_checked,match.card.sources_checked)){
-  card.answer=match.card.answer;card.answer_notes=[...(match.card.answer_notes||[])];takeOverProof(card,[match.card]);
-  return {card,mode:'reused',status:'answer-reused',entry:{...full,reusedFrom:{requestId:match.requestId,eventId:match.eventId,request_id:match.request_id}},
-   report:{...skippedRecords(skipped),reused:{from:match.request_id,answer:match.card.answer,relay:{to:asker,requestId:record.requestId,question:e.id,answer:match.card.answer.text??null,questionCard:card}}}};
+  card.answer=match.card.answer;card.answer_notes=[...(match.card.answer_notes||[])];takeOverProof(card,node,[matched]);
+  return done({card,mode:'reused',status:'answer-reused',entry:{...full,reusedFrom:{requestId:match.requestId,eventId:match.eventId,request_id:match.request_id}},
+   report:{...skippedRecords(skipped),reused:{from:match.request_id,answer:match.card.answer,relay:{to:asker,requestId:record.requestId,question:e.id,answer:match.card.answer.text??null,questionCard:card}}}});
  }
- return {card,mode:'held',entry:full,report:{...skippedRecords(skipped),...(match?.state==='closed'?{relayedAnew:{closed:match.request_id,detail:match.ordinary?'This question is for the person; no earlier answer with a Publisher receipt is there to reuse.':skipped.size?`The closed answer is not reused: these damaged records may hold a newer one: ${[...skipped].join(', ')}.`:'The basis changed since the closed card was answered.'}}:{})}};
+ return done({card,mode:'held',entry:full,report:{...skippedRecords(skipped),...(match?.state==='closed'?{relayedAnew:{closed:match.request_id,detail:match.ordinary?'This question is for the person; no earlier answer with a Publisher receipt is there to reuse.':skipped.size?`The closed answer is not reused: these damaged records may hold a newer one: ${[...skipped].join(', ')}.`:'The basis changed since the closed card was answered.'}}:{})}});
 }
 
 // Holder forwards a card to the owner of another area: one `area` hop recorded on
@@ -954,9 +1093,11 @@ export function resumeOnStub({project,requestId,question,at}){
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  const entry=record.history.find(h=>h.id===question&&h.questionCard),open=assignmentState(record).openQuestion;
  if(!entry||!open||open.eventId!==question)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
- const card=entry.questionCard,due=card.holding?.answer_by,forPerson=personCards([record,...ledger(root)],card).length>0;
+ const card=entry.questionCard,due=card.holding?.answer_by,marks=marksOf(root,[record]),node=marks.nodeOf(entry),forPerson=Boolean(marks.mark(node));
  if(!text(due)||Date.parse(at)<Date.parse(due))return {ok:false,status:'not-due',answer_by:due??null,changed:false,writes:[]};
  if(forPerson)return {ok:true,status:'held',reported:true,detail:'Past answer_by, and only the person decides this: no stub is used, the step stays held; report it to the asker.',changed:false,state:assignmentState(record),writes:[]};
+ const unclear=answerRefusal(root,marks,node,{ids:{request_id:card.request_id}});
+ if(unclear)return {ok:true,status:'held',reported:true,reason:unclear.reason,...(unclear.questions?{questions:unclear.questions}:{}),detail:`Past answer_by, and no stub is used: the step stays held; report it to the asker. ${unclear.detail}`,changed:false,state:assignmentState(record),writes:[]};
  if(card.stub_if_unanswered===undefined||card.stub_if_unanswered===null||card.stub_if_unanswered==='none')return {ok:true,status:'held',reported:true,detail:'Past answer_by with no stub: the step stays held; report it to the asker.',changed:false,state:assignmentState(record),writes:[]};
  const stub=typeof card.stub_if_unanswered==='string'?card.stub_if_unanswered:JSON.stringify(card.stub_if_unanswered);
  record.history.push({id:`${question}:stub`,kind:'answer',stub:true,requestId,question,answer:stub,answeredBy:record.confirmation.receiver,at});
@@ -967,7 +1108,13 @@ export function resumeOnStub({project,requestId,question,at}){
 // Top escalation: no caller above, so the top Gardener asks the person through
 // Publisher. Without a receipt this returns the Publisher request only; the card
 // records human_escalation only after the Publisher readback. No tracker write here.
-export function escalateToHuman({project,requestId,question,bindings,level:wanted,item,receipt,at,askedInChat:words}){
+export function escalateToHuman(given){
+ const saved={writes:[]},done=escalate(given,saved);
+ // The word is saved first, whatever becomes of the asking: then the reply says so.
+ if(!saved.writes.length||done.ok&&done.writes?.length)return done;
+ return {...done,changed:true,detail:[done.detail,'The mark is saved.'].filter(Boolean).join(' '),writes:[...new Set([...saved.writes,...(done.writes??[])])]};
+}
+function escalate({project,requestId,question,bindings,level:wanted,item,receipt,at,askedInChat:words,red_reason:redReason},saved){
  const level=wanted??'red';
  const root=projectRoot(project),missing=[['requestId',requestId],['question',question]].filter(([,v])=>!text(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
@@ -975,23 +1122,37 @@ export function escalateToHuman({project,requestId,question,bindings,level:wante
  const entry=record.history.find(h=>h.id===question&&h.questionCard);
  if(!entry)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
  if(record.parent)return {ok:false,status:'not-top-gardener',detail:'A delegate Gardener forwards the card to its caller Gardener; only the top Gardener escalates to the person.',writes:[]};
- const card=entry.questionCard;takeOverReasons([card],ledger(root)); // another copy may hold the reason
+ if(redReason!==undefined&&!isWord(redReason))return {ok:false,status:'returned-unexecuted',missing:['red_reason'],detail:'Here `red_reason` is one of the words for what only the person decides.',changed:false,writes:[]};
+ if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],changed:false,writes:[]};
+ // What is sent with the word has to be whole, before the word is saved.
+ if(redReason!==undefined){
+  const lacks=[...(words!==undefined&&chatOpen(root)?[['askedInChat',words]]:[]),...(receipt?[['receipt.publisher_receipt',receipt.publisher_receipt],['receipt.readback.item',receipt.readback?.item],['receipt.readback.mark',receipt.readback?.mark]]:[])].filter(([,v])=>!text(v)).map(([k])=>k);
+  if((words!==undefined||receipt)&&(!text(at)||Number.isNaN(Date.parse(at))))lacks.push('at');
+  if(lacks.length)return {ok:false,status:'returned-unexecuted',missing:lacks,changed:false,writes:[]};
+ }
+ const card=entry.questionCard,marks=marksOf(root,[record]),node=marks.nodeOf(entry),clock=()=>new Date().toISOString();
+ let active=marks.active(node);const mark=marks.mark(node),more=()=>marks.personal(node)?freedBy(marks,node):{};
+ // What is asked at level red belongs to the person from then on: a question without a mark gets one.
+ const nowTheirs=()=>{if(active)return;if(mark&&!redReason)markFromMatter(marks,node);else giveWord(node,redReason??(isWord(card.red_reason)?card.red_reason:'authority'),record.ticket.caller,clock());active=marks.active(node);};
+ if(redReason&&!active){nowTheirs();saved.writes=[saveAssignment(root,record)];}
+ if(active){if(active.own&&!isWord(card.red_reason))card.red_reason=active.red_reason;withProof(marks,node,null,card);} // another copy may hold the proof
+ const red=Boolean(active||mark);
  // A red card of which the person only got a notice can still be put to them.
- if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card))){
+ if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&red&&!askedByReceipt(card.human_escalation))){
   const he=card.human_escalation,back=receipt?.readback;
   const differs=[...differing(he,{level:wanted,item},['level','item']),...(receipt&&(receipt.publisher_receipt!==he.publisher_receipt||differing(he,{item:back?.item,mark:back?.mark},['item','mark']).length)?['receipt']:[]),...(text(words)&&words!==card.asked_in_chat?.words?['askedInChat']:[])];
   return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close. Then send it with a new event ID, and with a new request_id and dedup_key on its card, and record the asking of that one.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
  }
- if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
- if(level==='red'&&card.red_reason&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};
+ if(level==='red'&&red&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};
  // Where the chat is open, the card records what was asked there. A mark in the call closes it only
  // where the project itself states nothing.
  const inChat=level==='red'&&chatOpen(root)&&(statedWay(root).way==='chat'||(bindings?.attention_mark??null)===null);
+ if(words!==undefined&&inChat)nowTheirs();
  const put=words!==undefined&&inChat?askInChat(root,card,words,at):null;
  if(put){
   if(put.missing)return {ok:false,status:'returned-unexecuted',missing:put.missing,changed:false,writes:[]};
-  const file=saveAssignment(root,record);
-  return {ok:true,status:'asked-in-chat',asked_in_chat:card.asked_in_chat,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; record the answer with assignment-answer and cardAnswer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};
+  const writes=[saveAssignment(root,record)];
+  return {ok:true,status:'asked-in-chat',asked_in_chat:card.asked_in_chat,request_id:card.request_id,...more(),record:writes[0],writes,next:'Wait for the person; record the answer with assignment-answer and cardAnswer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};
  }
  const target=text(item)?item:card.origin?.item;
  if(!text(target))return {ok:false,status:'returned-unexecuted',missing:['item'],writes:[]};
@@ -1000,32 +1161,33 @@ export function escalateToHuman({project,requestId,question,bindings,level:wante
  const {cards:open,skippedRecords}=listOpenQuestionCards({project:root,escalatedItem:target}),others=open.filter(c=>c.request_id!==card.request_id);
  const seen=skippedRecords?{skippedRecords}:{};
  const shown=highestLevel([level,...others.map(c=>escalationLevel(c.card))]);
- const binding=bindings?.attention_mark,mark=markFor(binding,shown);
- if(!text(mark)&&shown==='yellow'&&text(markFor(binding,'red'))){
+ const binding=bindings?.attention_mark,shownMark=markFor(binding,shown);
+ if(!text(shownMark)&&shown==='yellow'&&text(markFor(binding,'red'))){
   const g=attentionGap(root,record,card,level,'bindings.attention_mark.yellow',at,{detail:'This deployment binds no yellow mark: no Publisher call; the yellow answer goes down as usual.'});
   return {ok:true,...seen,status:'no-yellow-mark',reported_as_asked:false,request_id:card.request_id,...g};
  }
- if(!text(mark)){
+ if(!text(shownMark)){
   const g=attentionGap(root,record,card,level,'bindings.attention_mark',at,{detail:'No attention mark is bound for this deployment.'});
-  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g,...(card.red_reason&&level==='red'?{next:inChat?'Ask the person in the chat, then send this again with askedInChat (the words you used) and at.':`Name the attention_mark in bindings, then send this again. ${chatClosed(root)}`.trim()}:{})};
+  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g,...(red&&level==='red'?{next:inChat?'Ask the person in the chat, then send this again with askedInChat (the words you used) and at.':`Name the attention_mark in bindings, then send this again. ${chatClosed(root)}`.trim()}:{})};
  }
  // A damaged record may hold an open red card for this item: yellow could lower its mark.
  if(skippedRecords&&shown==='yellow')return {ok:false,...seen,status:'blocked',gap:'damaged-records',reported_as_asked:false,detail:`No yellow mark is set: these assignment records are damaged and may hold an open red card for the item: ${skippedRecords.join(', ')}. Repair them first; a red mark is still possible.`,request_id:card.request_id,item:target,changed:false,writes:[]};
  // The Publisher route checks the request against the cards it names (its
  // `question_cards`): this card first, then the other open cards escalated on the item.
  const question_cards=[card.request_id,...others.map(c=>c.request_id)];
- const request={request_id:card.request_id,publisher:{action:'mark',item:target,mark,readbackRequired:true,question_cards},
+ const request={request_id:card.request_id,publisher:{action:'mark',item:target,mark:shownMark,readbackRequired:true,question_cards},
   question:{decision:card.question,options:card.options||[],default:card.recommendation,where_looked:card.sources_checked}};
  if(receipt===undefined)return {ok:true,...seen,status:'publisher-request',request,changed:false,writes:[],next:'Send this request to Publisher; record the escalation only after its readback (assignment-escalate with receipt).'};
- const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['receipt.readback.mark',receipt?.readback?.mark],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['receipt.readback.mark',receipt?.readback?.mark],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&Number.isNaN(Date.parse(v))).map(([k])=>k);
  if(rMissing.length)return {ok:false,...seen,status:'returned-unexecuted',missing:rMissing,writes:[]};
- if(receipt.readback.item!==target||receipt.readback.mark!==mark){
-  const g=attentionGap(root,record,card,level,'readback',at,{expected:{item:target,mark},received:receipt.readback,publisher_receipt:receipt.publisher_receipt});
+ if(receipt.readback.item!==target||receipt.readback.mark!==shownMark){
+  const g=attentionGap(root,record,card,level,'readback',at,{expected:{item:target,mark:shownMark},received:receipt.readback,publisher_receipt:receipt.publisher_receipt});
   return {ok:false,...seen,status:'readback-mismatch',reported_as_asked:false,request_id:card.request_id,...g};
  }
- card.human_escalation={item:target,level,mark,publisher_receipt:receipt.publisher_receipt,raised_at:at};
- const file=saveAssignment(root,record);
- return {ok:true,...seen,status:'escalated-to-human',human_escalation:card.human_escalation,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; record the answer with assignment-answer (level red, decided by the person) and relay it down.'};
+ if(level==='red')nowTheirs();
+ card.human_escalation={item:target,level,mark:shownMark,publisher_receipt:receipt.publisher_receipt,raised_at:at};
+ const writes=[saveAssignment(root,record)];
+ return {ok:true,...seen,status:'escalated-to-human',human_escalation:card.human_escalation,request_id:card.request_id,...more(),record:writes[0],writes,next:'Wait for the person; record the answer with assignment-answer (level red, decided by the person) and relay it down.'};
 }
 
 // read-only ledger query for the process binding bindings.card_ledger.

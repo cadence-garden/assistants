@@ -17,8 +17,8 @@ async function garden(t){
  const task=(requestId,caller='Gardener',correlationId=requestId)=>{
   const r=api.delegateTask({project,ticket:{requestId,correlationId,caller,outcome:'Write the page',criteria:['Done'],scope:'docs/',authority:'Write docs/',returnRoute:'chat/lead',recipient:'Writer',parentAddress:'chat/lead',chainOfCommand:api.CHAIN_OF_COMMAND}});assert.equal(r.ok,true,JSON.stringify(r).slice(0,300));
   assert.equal(api.confirmQueued({project,requestId,receiver:'Writer',assignment:'chat/'+requestId,confirmedAt:at(0),evidence:'message 1'}).ok,true);};
- const card=(requestId,id,extra={})=>{const {answer,...c}=api.wrapV1Question(api.readAssignment(project,requestId),{id,question:`May ${id} be published?`,evidence:'message 2',sources_checked:sources});
-  return {...c,area:'docs/',dedup_key:'key-'+id,stub_if_unanswered:'Publish it',holding:{...c.holding,answer_by:at(5)},...extra};};
+ const card=(requestId,id,extra={})=>{const {answer,matter_item,...c}=api.wrapV1Question(api.readAssignment(project,requestId),{id,question:`May ${id} be published?`,evidence:'message 2',sources_checked:sources});
+  return {...c,origin:{...c.origin,item:'the-page'},area:'docs/',red_reason:null,dedup_key:'key-'+id,stub_if_unanswered:'Publish it',holding:{...c.holding,answer_by:at(5)},...extra};};
  const event=(requestId,id,m,questionCard,more={})=>api.recordEvent({project,requestId,event:{id,event:'blocked',requestId,evidence:'message 2',at:at(m),questionCard,...more}});
  // Straight into the file: also what an older version may have left behind.
  const change=(requestId,edit)=>{const r=api.readAssignment(project,requestId);edit(r);r.historyBinding=historyBinding(r);fs.writeFileSync(path.join(project,api.recordPath(requestId)),JSON.stringify(r,null,2)+'\n');};
@@ -38,7 +38,7 @@ const PLACES={
 const mark=(g,place)=>{const [task,id]=PLACES[place];g.change(task,r=>{g.cardOf(r,id).red_reason='external';});};
 const answer=(g,requestId,question,more)=>g.api.relayAnswer({project:g.project,requestId,question,at:at(9),...more});
 const short={answer:'Yes.',answeredBy:'Gardener'};
-const disposition=(g,extra={})=>g.change('c',r=>{(r.dispositions??=[]).push({revision:'r1',decision:'blocked-decision',at:at(4),held:true,cardOutcome:'open',questionCard:{...g.card('c','c1'),...extra},linkedTo:{requestId:'a',eventId:'q',request_id:'a/q'}});});
+const disposition=(g,extra={})=>g.change('c',r=>{(r.dispositions??=[]).push({revision:'r1',decision:'blocked-decision',at:at(4),held:true,cardOutcome:'open',questionCard:{...g.card('c','c1'),...extra},linkedTo:{requestId:'a',eventId:'q',request_id:'a/q',linked_by_judgement:true,reason:'the same matter'}});});
 const {acceptAnswer,resolve,wayAnswer}={
  acceptAnswer:async(g,more={})=>(await import('../lib/acceptance.mjs')).answerAcceptanceQuestion({project:g.project,requestId:'c',revision:'r1',at:at(9),answer:byGardener,...more}),
  resolve:async(g,requestId,question)=>(await import('../lib/question-resolve.mjs')).resolveQuestion({project:g.project,requestId,question,at:at(9),found:{source:'file',where:'notes.md',value:'yes'},env:{}}),
@@ -57,7 +57,7 @@ const WAYS={
   'of the linked':{run:g=>g.api.resumeOnStub({project:g.project,requestId:'b',question:'b1',at:at(9)})}},
  'assignment-event':{
   'a linked question that brings its answer':{run:g=>g.event('c','c1',8,g.card('c','c1',{answer:byGardener}),g.link)},
-  'a question that takes over an earlier answer':{before:g=>assert.equal(answer(g,'a','q',{cardAnswer:byGardener}).ok,true),run:g=>g.event('c','c1',8,g.card('c','c1',{dedup_key:'key-q'}))}},
+  'a question that takes over an earlier answer':{before:g=>assert.equal(answer(g,'a','q',{cardAnswer:byGardener}).ok,true),run:g=>g.event('c','c1',8,g.card('c','c1',{question:'May q be published?',dedup_key:'key-q'}))}},
  'accept-answer':{'to a question of a check':{before:g=>disposition(g),run:g=>acceptAnswer(g)}},
  way:{'to the first':{run:wayAnswer}}};
 // These save no answer. A new command belongs here or above, with a look at which of both is true.
@@ -97,24 +97,30 @@ test('the writer alone refuses it too, and saves nothing of what came with it',{
   other.history.push({id:'x',event:'started',requestId:'c',at:at(8),evidence:'message 8'});
   const entry=record.history.find(h=>h.id===id);if(form==='short')entry.answeredV1=true;else entry.questionCard.answer=byGardener;
   record.history.push({id:id+':answer',kind:'answer',requestId:task,question:id,answer:'Yes.',answeredBy:'Gardener',at:at(9),...(form==='full'?{revision:1}:{})});
-  // Nor by taking the mark away in the same step.
-  delete entry.questionCard.red_reason;
   assert.throws(()=>g.api.saveAssignments(g.project,[other,record]),{code:'PERSON_NOT_ASKED'},`${place}, ${task}, ${form}`);
+  // Nor by taking the mark away in the same step, which is a reason of its own.
+  const own=entry.questionCard.red_reason!==null;delete entry.questionCard.red_reason;
+  assert.throws(()=>g.api.saveAssignments(g.project,[other,record]),{code:own?'MARK_GONE':'PERSON_NOT_ASKED'},`${place}, ${task}, ${form}, without the mark`);
   assert.deepEqual(g.answers(),before);assert.equal(g.api.readAssignment(g.project,'c').history.some(h=>h.id==='x'),false);
  }
 });
 
-for(const closed of [false,true])test(`the refusal names a way, and the way ends with the words of the person everywhere${closed?', also when the linked question was closed':''}`,{skip:needBase},async t=>{
+for(const closed of [false,true])test(`the refusal names a way, and the way ends with the words of the person for each question${closed?', also when the linked question was closed':''}`,{skip:needBase},async t=>{
  for(const [place,[task,id]] of Object.entries(PLACES)){
   if(closed&&!place.includes('linked'))continue;
   const g=await garden(t);mark(g,place);
   if(closed)assert.equal(g.api.closeQuestionCard({project:g.project,requestId:'b',question:'b1',state:'closed-unanswered',reason:'not needed',at:at(7)}).ok,true);
   if(closed)assert.equal(answer(g,'a','q',short).reason,'red-item-needs-human-escalation');
-  const refused=answer(g,'a','q',{cardAnswer:byGardener});assert.equal(refused.reason,'red-item-needs-human-escalation',place);assert.match(refused.detail,/assignment-escalate/,place);
-  const asked=g.api.escalateToHuman({project:g.project,requestId:task,question:id,at:at(8),askedInChat:'May it be published?'});assert.equal(asked.status,'asked-in-chat',`${place}: ${JSON.stringify(asked).slice(0,300)}`);
-  assert.equal(answer(g,'a','q',{cardAnswer:byGardener}).ok,false,place);
-  const r=answer(g,'a','q',{cardAnswer:byPerson});assert.equal(r.status,'answer-relayed',`${place}: ${JSON.stringify(r).slice(0,300)}`);
-  assert.equal(g.api.assignmentState(g.api.readAssignment(g.project,'a')).openQuestion,null,place);
-  if(!closed)assert.equal(g.api.assignmentState(g.api.readAssignment(g.project,'b')).openQuestion,null,place);
+  const open=requestId=>Boolean(g.api.assignmentState(g.api.readAssignment(g.project,requestId)).openQuestion);
+  const questions=closed?[['a','q']]:[['a','q'],['b','b1']];
+  for(const [n,[own,question]] of questions.entries()){
+   const refused=answer(g,own,question,{cardAnswer:byGardener});assert.equal(refused.reason,'red-item-needs-human-escalation',`${place}, ${own}`);assert.match(refused.detail,/assignment-escalate/,place);
+   // The person is asked where the mark stands, if that is a copy of this question, else at the question itself.
+   const [askTask,askId]=id===question?[task,id]:[own,question];
+   const asked=g.api.escalateToHuman({project:g.project,requestId:askTask,question:askId,at:at(8),askedInChat:'May it be published?'});assert.equal(asked.status,'asked-in-chat',`${place}, ${own}: ${JSON.stringify(asked).slice(0,300)}`);
+   assert.equal(answer(g,own,question,{cardAnswer:byGardener}).ok,false,place);
+   const r=answer(g,own,question,{cardAnswer:byPerson});assert.equal(r.status,'answer-relayed',`${place}, ${own}: ${JSON.stringify(r).slice(0,300)}`);
+   assert.equal(open(own),false,place);if(!closed&&n===0)assert.equal(open('b'),true,`${place}: the other question is still open`);
+  }
  }
 });

@@ -36,7 +36,7 @@ async function garden(t){
  const ticket={requestId:'page',correlationId:'page',caller:'Gardener',outcome:'Write the price page',criteria:['All prices'],scope:'docs/',authority:'Write docs/price.md',returnRoute:'chat/lead',recipient:'Writer',parentAddress:'chat/lead',chainOfCommand:api.CHAIN_OF_COMMAND};
  assert.equal(api.delegateTask({project:root,ticket,now:new Date(at(0))}).ok,true);assert.equal(confirm().code,0);
  const event=(more={})=>spec('assignment-event',{requestId:'page',event:{id:'q',event:'blocked',requestId:'page',evidence:'message 2',at:at(1),question:'May the page go out?',sources_checked:SOURCES,...more}});
- const card=(more={})=>({...api.wrapV1Question(api.readAssignment(root,'page'),{id:'c',question:'Which colour?',evidence:'message 3',sources_checked:SOURCES}),...more});
+ const card=(more={})=>({...api.wrapV1Question(api.readAssignment(root,'page'),{id:'c',question:'Which colour?',evidence:'message 3',sources_checked:SOURCES}),red_reason:null,...more});
  const carded=(id,questionCard)=>spec('assignment-event',{requestId:'page',event:{id,event:'blocked',requestId:'page',evidence:'message 3',at:at(2),questionCard}});
  // `again` repeats what is saved; each of `others` brings something new under the same key.
  const rule=(again,status,others)=>{
@@ -64,12 +64,19 @@ test('assignment-event: the same event ID with another question, evidence or kin
 
 test('assignment-event: a question card that is known, by its event ID and by its own number',{skip:needBase},async t=>{
  const g=await garden(t),card=g.card();assert.equal(g.carded('c',card).code,0);
- const changed={question:'Which size?'},more=[['questionCard.question',g.card(changed)],['questionCard.recommendation',g.card({recommendation:{answer:'blue',reason:'new'}})],['questionCard.red_reason',g.card({red_reason:'external'})]];
+ const changed={question:'Which size?'},more=[['questionCard.question',g.card(changed)],['questionCard.recommendation',g.card({recommendation:{answer:'blue',reason:'new'}})]];
  g.rule(()=>g.carded('c',card),'duplicate-ignored',more.map(([d,c])=>[d,()=>g.carded('c',c)]));
  g.rule(()=>g.carded('c-again',card),'replay',more.map(([d,c])=>[d,()=>g.carded('c-again',c)]));
  // An answer that arrived meanwhile makes the same question no other one.
  assert.equal(g.spec('assignment-answer',{requestId:'page',question:'c',at:at(3),cardAnswer:{text:'Blue.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'repaint',answered_at:at(3),revision:1}}).code,0);
  g.rule(()=>g.carded('c',card),'duplicate-ignored',[['questionCard.question',()=>g.carded('c',g.card(changed))]]);
+});
+
+test('assignment-event: a known question card that only brings a word: the word is saved, by its event ID and by its own number',{skip:needBase},async t=>{
+ for(const id of ['c','c-again']){
+  const g=await garden(t);assert.equal(g.carded('c',g.card()).code,0);const r=g.carded(id,g.card({red_reason:'external'}));assert.deepEqual([r.code,r.j.status],[0,'word-added'],JSON.stringify(r.j).slice(0,400));
+  assert.equal(g.api.readAssignment(g.root,'page').history.find(h=>h.id==='c').questionCard.red_reason,'external');
+ }
 });
 
 test('accept-result: other checks, CI, reviews or evidence for a revision that was checked',{skip:needBase},async t=>{
@@ -81,6 +88,16 @@ test('accept-result: other checks, CI, reviews or evidence for a revision that w
  assert.equal(again().j.status,'accepted');
  next.rule(()=>again(),'reused',[['checks: All prices',()=>again([{...pass,evidence:'another file'}])],['ci',()=>again(undefined,{ci:'green'})],['reviews',()=>again(undefined,{reviews:[{by:'QA',status:'pass'}]})],['delivery.evidenceRef',()=>again(undefined,{},'commit 2')],
   ['questionCard',()=>again(undefined,{questionCard:{question:'Which one?',options:[],recommendation:{}}})]]);
+});
+
+test('accept-comment: the link for a checked result, once more, another one, and an unknown revision',{skip:needBase},async t=>{
+ const g=await garden(t),link=(url,revision='r1')=>g.run('accept-comment','--request-id','page','--revision',revision,'--link',url),saved=()=>g.api.readAssignment(g.root,'page').dispositions?.map(d=>d.commentLink);
+ const ONE='https://comments.invalid/1',early=g.files();assert.deepEqual([link(ONE).code,g.files()],[1,early],'nothing was checked yet');
+ assert.equal(g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}]}).j.status,'accepted');
+ const first=link(ONE);assert.deepEqual([first.code,first.j.status],[0,'comment-recorded']);assert.deepEqual(saved(),[ONE]);const kept=g.files();
+ const again=link(ONE);assert.deepEqual([again.code,again.j.ok,again.j.writes],[0,true,[]]);
+ const other=link('https://comments.invalid/2');assert.deepEqual([other.code,other.j.ok],[1,false]);assert.match(JSON.stringify(other.j),/comments\.invalid\/1/,'the reply names the saved link');
+ const unknown=link(ONE,'r2');assert.deepEqual([unknown.code,unknown.j.ok],[1,false]);assert.equal(g.files(),kept,'nothing is saved');
 });
 
 test('assignment-escalate, assignment-close and assignment-clear: another receipt or reason',{skip:needBase},async t=>{
@@ -112,13 +129,13 @@ test('park: the same question with other options, reason or recommendation',{ski
 test('answers: a new note or receipt with a used number, and two texts for one answer',{skip:needBase},async t=>{
  const g=await garden(t);g.event();
  const full=(more={})=>({text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(3),revision:1,...more});
- const answer=(more={})=>g.spec('assignment-answer',{requestId:'page',question:'q',at:at(3),cardAnswer:full(),...more});
+ const answer=(more={})=>g.spec('assignment-answer',{requestId:'page',question:'q',at:at(3),red_reason:null,cardAnswer:full(),...more});
  const before=g.files(),two=answer({answer:'No.'});assert.deepEqual([two.code,two.j.ok],[1,false]);assert.match(JSON.stringify(two.j),/cardAnswer\.text/);assert.equal(g.files(),before);
  assert.equal(answer({note:'as planned'}).j.status,'answer-relayed');
  g.rule(()=>answer({note:'as planned'}),'duplicate-ignored',[['note',()=>answer({note:'a new thought'})]]);
  assert.equal(answer({note:'a new thought'}).j.next_revision,2);
  const h=await garden(t);h.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
-  questionCard:{question:'Which one?',options:[{option:'A',consequence:'a'},{option:'B',consequence:'b'}],recommendation:{answer:'A',reason:'r',reversible:true}}});
+  questionCard:{question:'Which one?',red_reason:null,options:[{option:'A',consequence:'a'},{option:'B',consequence:'b'}],recommendation:{answer:'A',reason:'r',reversible:true}}});
  const accept=(more={})=>h.spec('accept-answer',{requestId:'page',revision:'r1',at:at(5),answer:full(),...more});
  assert.equal(accept().j.status,'resumed');
  h.rule(()=>accept(),'already-applied',[['humanEscalation',()=>accept({humanEscalation:{item:'i',mark:'m',level:'red',publisher_receipt:'R9',readback:{item:'i',mark:'m'}}})]]);
@@ -148,7 +165,7 @@ test('the advice for an event: the question stays in sight and the new content i
  fine(close('q'),'card-closed');refused(started('s1','message 6'),/Send new content under a new event ID/);
  fine(g.event({id:'q2',question:'May it wait?'}),'applied');assert.equal(running(g).openQuestion.question,'May it wait?');
  // A question that has its answer has no close.
- fine(g.spec('assignment-answer',{requestId:'page',question:'q2',at:at(4),cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(4),revision:1}}),'answer-relayed');
+ fine(g.spec('assignment-answer',{requestId:'page',question:'q2',at:at(4),red_reason:null,cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(4),revision:1}}),'answer-relayed');
  const again=refused(close('q2'),/has its answer/).j;assert.equal(again.reason,'question-answered');assert.doesNotMatch(again.detail,/recorded already/);
  // After a result, a new started event would set the task back.
  fine(g.spec('assignment-event',{requestId:'page',event:{id:'r',event:'result-ready',requestId:'page',evidence:'commit 1',at:at(5),revision:'r1'}}),'applied');
@@ -186,7 +203,7 @@ test('the advice for a check: CI that was pending is saved with the next revisio
   if(pinned)fine(ready('r2','r2'),'applied');
   assert.match(JSON.stringify(fine(check('r2','green'),'accepted').j.disposition.ci),/green/);
  }
- const g=await garden(t),ask=ci=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1'},checks:[pass],ci,questionCard:{question:'Which one?',options:[{option:'A',consequence:'a'},{option:'B',consequence:'b'}],recommendation:{answer:'A',reason:'r',reversible:true}}});
+ const g=await garden(t),ask=ci=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1'},checks:[pass],ci,questionCard:{question:'Which one?',red_reason:null,options:[{option:'A',consequence:'a'},{option:'B',consequence:'b'}],recommendation:{answer:'A',reason:'r',reversible:true}}});
  fine(ask('pending'),'blocked-decision');refused(ask('green'),/answer the open question of this check with accept-answer \(revision r1\)/);
 });
 
@@ -200,7 +217,7 @@ test('the advice for a result or a check while a question waits: the question co
  const RUN='https://ci.invalid/runs/7',fresh=async()=>{
   const g=await garden(t),ready=(id,revision,evidence='commit 1')=>g.spec('assignment-event',{requestId:'page',event:{id,event:'result-ready',requestId:'page',evidence,at:at(2),revision}});
   const check=(revision,ci,status='pass')=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision},checks:[{criterion:'All prices',status,evidence:'file'}],ci});
-  const answer=()=>g.spec('assignment-answer',{requestId:'page',question:'q',at:at(4),answer:'Yes.',answeredBy:'Gardener'});
+  const answer=()=>g.spec('assignment-answer',{requestId:'page',question:'q',at:at(4),red_reason:null,answer:'Yes.',answeredBy:'Gardener'});
   return {...g,ready,check,answer};
  };
  const g=await fresh();fine(g.ready('r1','c1'),'applied');fine(g.check('c1','pending','fail'),'rework');fine(g.event(),'applied');
@@ -222,7 +239,7 @@ test('the advice for a task that was cancelled or is blocked without a question'
  assert.doesNotMatch(refused(send('s','started','message 4'),/first answer b with assignment-answer\. Only then/).j.detail,/assignment-close/);
  assert.doesNotMatch(refused(g.event({id:'b'}),/takes the place of the first/).j.detail,/assignment-close/);
  fine(g.event({id:'b2'}),'applied');assert.equal(running(g).openQuestion.eventId,'b2');
- fine(g.spec('assignment-answer',{requestId:'page',question:'b2',at:at(4),answer:'Yes.',answeredBy:'Gardener'}),'answer-relayed');
+ fine(g.spec('assignment-answer',{requestId:'page',question:'b2',at:at(4),red_reason:null,answer:'Yes.',answeredBy:'Gardener'}),'answer-relayed');
  const check=ci=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],ci});
  fine(check('pending'),'accepted');fine(g.spec('request-revision',{requestId:'page',reason:'a gap',requestedBy:'Gardener',at:at(5)}),'revision-requested');
  fine(send('end','cancelled','message 9'),'applied');

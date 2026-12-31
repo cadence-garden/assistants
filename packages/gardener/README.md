@@ -238,8 +238,14 @@ This is enforced by code, before any model turn:
   before asking, with the handoff read among them. `result` is an optional extension for what
   a read showed. Without that, the question is returned unexecuted ("read the handoff and
   sources first") and nothing is recorded.
+- **Say who decides.** A question card says in `red_reason` whether only you may decide (one of
+  nine words, such as `release` or `money`) or the Gardener too (`null`). A card without it comes
+  back. Once a question is yours, it stays yours: the same question about the same item in the
+  same area cannot be answered by an assistant, however it is asked again. That cannot be taken back yet, also not by you: if
+  you say "such questions are yours", you are still asked. Your yes holds for the one question you
+  were asked; similar ones are named, so that you can answer them in one message.
 - **The handoff answers itself.** At intake the question's topic is looked up in the
-  handoff's fields. On a match the answer goes straight back with its pointer, and the
+  handoff's fields. On a match, and when the question says that the Gardener may decide, the answer goes straight back with its pointer, and the
   finding is recorded.
 - **Repeated findings replace the session.** At the second `handoff-not-read` finding for
   the same role in one run (`CADENCE_RUN_ID`), the assignment is cancelled for replacement.

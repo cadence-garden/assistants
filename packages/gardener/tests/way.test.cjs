@@ -30,7 +30,7 @@ async function garden(t,additions=[]){
  };
  const ask=(requestId,id,red,question='May the page go out?')=>{
   const card=api.wrapV1Question(api.readAssignment(root,requestId),{id,question,evidence:'message 2',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
-  const r=api.recordEvent({project:root,requestId,event:{id,event:'blocked',requestId,evidence:'message 2',at:at(1),questionCard:{...card,...(red?{red_reason:'external'}:{})}}});
+  const r=api.recordEvent({project:root,requestId,event:{id,event:'blocked',requestId,evidence:'message 2',at:at(1),questionCard:{...card,red_reason:red?'external':null}}});
   assert.equal(r.ok,true,JSON.stringify(r).slice(0,300));return r;
  };
  return {root,put,run,way,files,api,task,ask};
@@ -105,6 +105,19 @@ test('an unknown recipient gets a remark; a document needs one owner; test mode 
  assert.equal(g.way(form).j.send.to,'Anna');
 });
 
+test('the form for an answer to a question of which nobody said who decides, or that is perhaps a marked matter: the fault names assignment-answer, and that way works',{skip:needBase},async t=>{
+ const own={text:'Yes.',decided_by:'Gardener',level:'green',basis:'the plan',authority_source:'the task',reversible:true,how_to_undo:'a newer answer',answered_at:at(3),revision:1};
+ for(const matter of ['not said','perhaps the same']){
+  const g=await garden(t);g.task('page');g.task('other');
+  const say=more=>g.api.recordEvent({project:g.root,requestId:'page',event:{id:'q',event:'blocked',requestId:'page',evidence:'message 2',at:at(1),question:'May I go on?',...more}});assert.equal(say(matter==='not said'?{}:{red_reason:null}).ok,true);
+  if(matter!=='not said')assert.equal(g.api.recordEvent({project:g.root,requestId:'other',event:{id:'m',event:'blocked',requestId:'other',evidence:'message 2',at:at(1),question:'May I go on?',red_reason:'release'}}).ok,true);
+  const form={kind:'answer',requestId:'page',question:'q',words:'Yes.',reading:'Go on.',how_to_undo:null},before=g.files(),r=g.way(form);
+  assert.equal(r.code,1);assert.match(JSON.stringify(r.j.faults),/assignment-answer/,matter);assert.equal(g.files(),before);
+  const more=matter==='not said'?{red_reason:null}:{other_matter:['other/m']},done=g.run('assignment-answer','--spec',g.put('answer.json',{requestId:'page',question:'q',at:at(3),cardAnswer:own,...more}));
+  assert.deepEqual([done.code,done.j.status],[0,'answer-relayed'],JSON.stringify(done.j).slice(0,500));
+ }
+});
+
 test('an answer for the person only: first the record of the question, then their words',{skip:needBase},async t=>{
  const g=await garden(t);g.task('page');g.ask('page','q',true);
  const open=()=>g.run('way','--open').j,form={...open().forms.answer,words:'Yes, today. ',reading:'It goes out today.',how_to_undo:null};
@@ -154,7 +167,7 @@ test('an answer in the plain form is not replaced silently, and a linked asker g
  assert.deepEqual([kept.code,kept.j.faults[0].field,kept.j.faults[0].found,kept.j.form.replaces],[1,'replaces','Yes.',0]);
  assert.equal(g.way(kept.j.form).code,0);
  const c=g.api.wrapV1Question(g.api.readAssignment(g.root,'b'),{id:'q',question:'Which font?',evidence:'m',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
- for(const id of ['b','c'])assert.equal(g.api.recordEvent({project:g.root,requestId:id,event:{id:'q',event:'blocked',requestId:id,evidence:'m',at:at(3),questionCard:{...c,request_id:id+'/q',correlation_id:id}}}).ok,true);
+ for(const id of ['b','c'])assert.equal(g.api.recordEvent({project:g.root,requestId:id,event:{id:'q',event:'blocked',requestId:id,evidence:'m',at:at(3),questionCard:{...c,red_reason:null,request_id:id+'/q',correlation_id:id}}}).ok,true);
  assert.deepEqual(g.run('way','--open').j.open.questions.find(q=>q.requestId==='c').answer_there,{requestId:'b',question:'q'});
  assert.equal(g.way({...form,requestId:'c'}).j.faults[0].field,'question');
  const both=g.way({...form,requestId:'b'});
@@ -247,7 +260,7 @@ test('assignment-answer: a question for the person keeps the same rule',{skip:ne
 test('accept-answer: a changed answer with an old number is refused with the number to give',{skip:needBase},async t=>{
  const g=await garden(t);g.task('page');
  assert.equal(g.run('accept-result','--spec',g.put('form.json',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1',evidenceRef:'commit 1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],
-  questionCard:{question:'With tax?',options:[{option:'Yes',consequence:'Tax is named'},{option:'No',consequence:'It is not'}],recommendation:{answer:'Yes',reason:'Usual',reversible:true}}})).j.status,'blocked-decision');
+  questionCard:{question:'With tax?',red_reason:null,options:[{option:'Yes',consequence:'Tax is named'},{option:'No',consequence:'It is not'}],recommendation:{answer:'Yes',reason:'Usual',reversible:true}}})).j.status,'blocked-decision');
  number(g,answer=>g.run('accept-answer','--spec',g.put('form.json',{requestId:'page',revision:'r1',at:at(4),answer})),1);
 });
 
@@ -289,7 +302,7 @@ test('a linked asker that a crash left without the answer gets it by a repetitio
  for(const again of ['way','assignment-answer']){
   const g=await garden(t);g.task('page');g.task('two');g.ask('page','q',false);
   const card=g.api.wrapV1Question(g.api.readAssignment(g.root,'two'),{id:'q2',question:'And the other page?',evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
-  const linked=g.api.recordEvent({project:g.root,requestId:'two',event:{id:'q2',event:'blocked',requestId:'two',evidence:'message 3',at:at(2),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(linked.status,'linked');
+  const linked=g.api.recordEvent({project:g.root,requestId:'two',event:{id:'q2',event:'blocked',requestId:'two',evidence:'message 3',at:at(2),questionCard:{...card,red_reason:null},linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(linked.status,'linked');
   const file=path.join(g.root,g.api.recordPath('two')),before=fs.readFileSync(file,'utf8'),form={kind:'answer',requestId:'page',question:'q',words:'Yes.',reading:'Both.',how_to_undo:null};
   assert.equal(g.way(form).code,0);fs.writeFileSync(file,before);
   const saved=g.api.readAssignment(g.root,'page').history.find(h=>h.id==='q').questionCard.answer;
@@ -303,7 +316,7 @@ test('a linked asker that a crash left without the answer gets it by a repetitio
 
 test('a repeated answer goes only to an open question that was linked when the answer was given',{skip:needBase},async t=>{
  const link=(g,task,m)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id:task+'-q',question:`And ${task}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
-  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked',JSON.stringify(r).slice(0,300));};
+  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:{...card,red_reason:null},linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked',JSON.stringify(r).slice(0,300));};
  const of=(g,task)=>g.api.readAssignment(g.root,task).history.find(h=>h.id===task+'-q').questionCard;
  const give=(g,more={})=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(5),cardAnswer:{text:'Yes.',decided_by:'Gardener',level:'green',basis:'plan',authority_source:'task',reversible:true,how_to_undo:'newer',answered_at:at(5),revision:1,...more}}));
  // A yellow answer waits for the person, so the question is still open, and somebody links meanwhile.
@@ -364,7 +377,7 @@ test('way: words that were replaced are named so, and the form sent again saves 
 
 test('a short answer reaches every open question that is linked, or says that only the full form is taken',{skip:needBase},async t=>{
  const link=(g,task,m=2)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id:task+'-q',question:`And ${task}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
-  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked');};
+  const r=g.api.recordEvent({project:g.root,requestId:task,event:{id:task+'-q',event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:{...card,red_reason:null},linkTo:{request_id:'page/q',reason:'the same matter'}}});assert.equal(r.status,'linked');};
  const short=(g,answer='Yes.')=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(5),answer,answeredBy:'Gardener'}));
  const state=(g,task)=>g.api.assignmentState(g.api.readAssignment(g.root,task));
  const g=await garden(t);g.task('page');g.ask('page','q',false);for(const task of ['two','closed','ended']){g.task(task);link(g,task);}
@@ -452,7 +465,7 @@ test('the help says which commands end a task',{skip:needBase},async t=>{
 
 test('a short answer is saved for every question that it names, however many one task has',{skip:needBase},async t=>{
  const link=(g,task,id,m)=>{const card=g.api.wrapV1Question(g.api.readAssignment(g.root,task),{id,question:`And ${id}?`,evidence:'message 3',sources_checked:[{source:'handoff',state:'read',finding:'silent'}]});
-  assert.equal(g.api.recordEvent({project:g.root,requestId:task,event:{id,event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:card,linkTo:{request_id:'page/q',reason:'the same matter'}}}).status,'linked');};
+  assert.equal(g.api.recordEvent({project:g.root,requestId:task,event:{id,event:'blocked',requestId:task,evidence:'message 3',at:at(m),questionCard:{...card,red_reason:null},linkTo:{request_id:'page/q',reason:'the same matter'}}}).status,'linked');};
  const short=(g,answer='Yes.')=>g.run('assignment-answer','--spec',g.put('form.json',{requestId:'page',question:'q',at:at(6),answer,answeredBy:'Gardener'}));
  const names=r=>(r.j.linked??[]).map(l=>`${l.requestId}/${l.question}: ${l.relay.answer}`).sort(),answers=(g,task)=>g.api.readAssignment(g.root,task).history.filter(h=>h.kind==='answer').map(h=>h.question).sort();
  const settled=g=>{const {tasks,questions}=g.run('way','--open').j.open;assert.deepEqual(questions,[]);for(const x of tasks)assert.doesNotMatch(x.next,/answer the open question/);};

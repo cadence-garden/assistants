@@ -26,7 +26,7 @@ async function garden(t){
  };
  const event=(requestId,id,patch={})=>api.recordEvent({project,requestId,event:{id,requestId,event:'result-ready',evidence:'report-'+id,at,...patch}});
  const ask=(requestId,id)=>event(requestId,id,{event:'blocked',question:'Which file holds '+id+'?'});
- const answer=(requestId,question)=>api.relayAnswer({project,requestId,question,at,cardAnswer:{text:'draft.md',decided_by:'gardener',level:'green',
+ const answer=(requestId,question)=>api.relayAnswer({project,requestId,question,at,red_reason:null,cardAnswer:{text:'draft.md',decided_by:'gardener',level:'green',
   basis:'file list',authority_source:'ticket',reversible:true,how_to_undo:'answer again',answered_at:at,revision:1}});
  const pass=criterion=>({criterion,status:'pass',evidence:'report'});
  const judge=(requestId,revision,checks=[pass('correct'),pass('complete')],owner='writer')=>
@@ -243,11 +243,11 @@ test('a question answered from a file or the handoff names a damaged record of a
  fs.writeFileSync(file,fs.readFileSync(file,'utf8').slice(0,300));
  const found={source:'file',where:'draft.md',value:'draft.md'};
  const resolve=(question,rest)=>resolveQuestion({project,requestId:'healthy',question,at,env:{},...rest});
- const byFile=resolve('q2',{found});
+ const byFile=resolve('q2',{found,red_reason:null});
  assert.equal(byFile.status,'answered-from-file');
  assert.deepEqual(byFile.skippedRecords,['damaged']);
  assert.equal(state('healthy').openQuestion,null);
- event('healthy','q3',{event:'blocked',question:'What velocity applies now?'});
+ event('healthy','q3',{event:'blocked',question:'What velocity applies now?',red_reason:null});
  const byHandoff=resolve('q3');
  assert.equal(byHandoff.status,'answered-from-handoff');
  assert.equal(byHandoff.findings,1);
@@ -306,7 +306,10 @@ test('a yellow mark is refused while a damaged record may hold a red one, and re
 
 test('a closed answer is not reused while a damaged record may hold a newer one',async t=>{
  const {api,project,start,event,state}=await garden(t);
- const ask=(requestId,finding)=>event(requestId,'q',{event:'blocked',question:'Which draft applies?',sources_checked:[{source:'handoff',state:'read',finding}]});
+ const ask=(requestId,finding)=>{
+  const {matter_item,...card}=api.wrapV1Question(api.readAssignment(project,requestId),{id:'q',question:'Which draft applies?',evidence:'report-q',sources_checked:[{source:'handoff',state:'read',finding}]});
+  return event(requestId,'q',{event:'blocked',questionCard:{...card,origin:{...card.origin,item:'draft'},dedup_key:'which-draft',red_reason:null}});
+ };
  const answer=(requestId,text,answered_at)=>assert.equal(api.relayAnswer({project,requestId,question:'q',at:answered_at,cardAnswer:{text,decided_by:'gardener',level:'green',
   basis:'file list',authority_source:'ticket',reversible:true,how_to_undo:'answer again',answered_at,revision:1}}).status,'answer-relayed');
  start('first');ask('first','not named');answer('first','old.md','2026-01-01T00:02:00Z');

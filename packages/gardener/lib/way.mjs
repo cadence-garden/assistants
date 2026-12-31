@@ -7,7 +7,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {projectRoot,readPath,stat} from './files.mjs';
 import {ANSWER_LIMIT} from './readable.mjs';
 import {openParked} from './unattended.mjs';
-import {CHAIN_OF_COMMAND,placeholder,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,lackingAskers,limitLine,linkedAskers,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
+import {CHAIN_OF_COMMAND,placeholder,acceptanceQuestionsOf,askedByReceipt,askedInChat,needsPerson,answerTarget,assignmentState,checkedAssignment,chooseRecipient,comparable,delegateTask,delivered,ledger,lackingAskers,limitLine,linkedAskers,linkOf,marksIn,marksOf,openQuestionsOf,personCheck,recordMarker,recordPath,relayAnswer,resultWaits,validateDelegation} from './assignment.mjs';
 export {delegateTask,confirmQueued,recordEvent,escalateToHuman} from './assignment.mjs';
 
 const PERSON='the person',CALLER='Gardener',PLAN='.cadence/work-plan.md';
@@ -69,7 +69,7 @@ function openWork(root,now){
   const asked=openQuestionsOf(record).map(entry=>{
    const who=personCheck(root,records,record,entry,SAMPLE(now));
    return {requestId:record.requestId,question:entry.id,words:entry.question??null,asker:answerTarget(record,entry),since:entry.at,person_only:who.personOnly,put_to_person:who.put,
-    ...(entry.linkedTo?{answer_there:{requestId:entry.linkedTo.requestId,question:entry.linkedTo.eventId}}:{})};
+    ...(linkOf(marksIn(root,records),entry)?{answer_there:{requestId:entry.linkedTo.requestId,question:entry.linkedTo.eventId}}:{})};
   });
   for(const d of acceptanceQuestionsOf(record)){
    const c=d.questionCard,personOnly=Boolean(c.red_reason),proven=askedByReceipt(c.human_escalation)||Boolean(askedInChat(c));
@@ -287,16 +287,16 @@ function answerPerson({root,now,form}){
  if(atCheck)return notOpen(`a question of a task. This one comes from the check of the result; answer it with accept-answer (revision ${atCheck.revision}).`);
  if(!entry)return notOpen('an open question.');
  if(!entry.questionCard)return notOpen('a question with a text; answer this one with assignment-answer (answer, answeredBy).');
- if(entry.linkedTo)return notOpen(`the question that this one is linked to: ${entry.linkedTo.eventId} of ${entry.linkedTo.requestId}. Its answer reaches both.`);
+ if(linkOf(marksIn(root,records),entry))return notOpen(`the question that this one is linked to: ${entry.linkedTo.eventId} of ${entry.linkedTo.requestId}. Its answer reaches both.`);
  const saved=savedAnswer(record,entry),undo=undoOf(how);
  const deliver=(own,written,extra={})=>{
-  const mine=own.history.find(h=>h.id===question),others=linkedAskers(ledger(root),mine).map(l=>({to:answerTarget(l.record,l.entry),text:answerText(l.record,l.entry)})),to=answerTarget(own,mine);
+  const mine=own.history.find(h=>h.id===question),others=linkedAskers(marksOf(root),mine).map(l=>({to:answerTarget(l.record,l.entry),text:answerText(l.record,l.entry)})),to=answerTarget(own,mine);
   return {ok:true,saved:written,next:`Send the text unchanged to ${to}${others.length?', and those in send_also to the others who asked the same':''}. Then tell the person.${extra.clearMark?` Then ${extra.clearMark}.`:''}`,
    send:{to,text:answerText(own,mine)},...(others.length?{send_also:others}:{}),...(extra.skippedRecords?{damaged:extra.skippedRecords}:{})};
  };
  if(!faults.length&&saved?.revision&&saved.decided_by===PERSON&&saved.text===words&&saved.reading===reading&&saved.how_to_undo===undo.how_to_undo&&saved.reversible===undo.reversible&&(replaces===undefined||replaces===saved.revision||replaces===saved.revision-1)){
   // Saved already. A linked asker that a crash left without it gets it now.
-  if(!entry.questionCard.answer||!lackingAskers(record,entry,linkedAskers(records,entry)).length)return deliver(record,[]);
+  if(!entry.questionCard.answer||!lackingAskers(record,entry,linkedAskers(marksIn(root,records),entry)).length)return deliver(record,[]);
   const rest=relayAnswer({project:root,requestId,question,at:now,cardAnswer:saved});
   return rest.ok?deliver(checkedAssignment(root,requestId).record,relative(root,rest.writes),rest):notOpen(rest.detail??rest.status);
  }
@@ -311,7 +311,7 @@ function answerPerson({root,now,form}){
  const revision=(saved?.revision??0)+1,cardAnswer={text:words,reading,decided_by:PERSON,level:'red',basis:'the words of the person in the chat',authority_source:PERSON,...undo,answered_at:now,revision,...(revision>1?{supersedes:String(revision-1)}:{})};
  // The rule about the person is checked here only to name every fault at once; relayAnswer decides.
  const {refusal}=personCheck(root,records,record,entry,{...cardAnswer,text:'x',reading:'x'});
- if(refusal)add('question',question,refusal.detail);
+ if(refusal)add('question',question,refusal.detail+(['who-decides-not-said','perhaps-the-same-matter'].includes(refusal.reason)?' This form has no such field: say it with assignment-answer first.':''));
  if(faults.length)return again();
  const done=relayAnswer({project:root,requestId,question,at:now,cardAnswer});
  if(!done.ok||!done.writes.length)return notOpen(done.detail??done.missing?.join(', ')??`an open question (${done.status}).`);

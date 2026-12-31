@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "f4a836aa38c80684fc4890aac7f6738da52eaa1bf52546159249848e78fcb7e5"
+      "sha256": "faaddba082569b57ff22c58b9a9b86877a7d688c02bbf42d2122a34fc24fc924"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -456,7 +456,7 @@
     {
       "path": "agents/base-assistant/modules/question-ask.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "fcd7639316c63b306f8f98a40e65430c975bb3a9d8372442fdc631b5e4beed8c"
+      "sha256": "b1254d7b1cfa61c1e1bfe3c34bf1495b052c6466107368cf36ed16abe249d227"
     },
     {
       "path": "agents/base-assistant/modules/question-receive.md",
@@ -676,7 +676,7 @@
     {
       "path": "cards/question-card.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "3e4cdff84167eb74011097bd2023ea8f9aa4ba14c8b921e23e5b7977cf5dee7c"
+      "sha256": "e2a9ef2ec54bc52a23655d5bd20d6896d806fad49f06219194db5ff3c5981657"
     },
     {
       "path": "docs/gardener-entry.md",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base/toolshed",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "entrypoints": {},
   "contextualConduct": {
     "version": 1,

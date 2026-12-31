@@ -68,11 +68,13 @@ evidence links, decision and next owner.
   question card (the Assistant Base question escalation card)
   with `kind` `decision`: give `question`, `options` (two or more `{option,
   consequence}`, each Impact as its consequence), `recommendation` `{answer,
-  reason, reversible}` and `red_reason` for a red item (merge, release, security,
-  irreversible, external, money, authority). The acceptance evidence becomes
+  reason, reversible}` and `red_reason`: a word if only the person may decide (merge,
+  release, security, protection, deletion, irreversible, external, money, authority), else
+  `null`. Without it the card comes back. The acceptance evidence becomes
   `sources_checked` and this step `blocked_step` / `checkpoint_ref`. There is no
   stub, so acceptance stays held, and the owner and callback are kept. The mark
-  is red when the decision is red or not reversible, otherwise yellow. Report
+  is red with a word, with `reversible: false`, or when the same item, area and question
+  is for the person already; otherwise yellow. Report
   `QUESTION_SENT`. As a delegate Gardener, send the returned `assignmentEvent`
   (`blocked` with `questionCard`) to your caller Gardener. As the top Gardener
   (no caller Gardener), you are asker and holder: ask the person through the
@@ -89,7 +91,9 @@ evidence links, decision and next owner.
   Where the project takes the chat (`cadence.personQuestions` in `package.json` is `"chat"`, or
   is not there and `.cadence/publisher/bindings/` is missing or empty): ask the person in the
   chat and record it with `accept-answer` and `{requestId, revision, askedInChat, at}` (the words
-  you used). Below another Gardener, send the card that came down with the answer as
+  you used). A receipt can be recorded alone too: `{requestId, revision, humanEscalation, at}`.
+  If the answer comes back with `who-decides-not-said` or `perhaps-the-same-matter`, put
+  `red_reason` or `other_matter` beside `answer`, as in Track a delegated task. Below another Gardener, send the card that came down with the answer as
   `questionCard` beside `answer` instead.
   Either way the `answer` holds: `text` the person's words unchanged, `reading` how you understand
   them, `decided_by` "the person", `level` red, `answered_at` after the question. If the

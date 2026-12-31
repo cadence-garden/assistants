@@ -38,7 +38,8 @@ by its own rules, without this call.
 - `state` of a source: `read`, `absent`, `inaccessible` or `unread`.
 - `redReason`: one word when only a person may decide. `merge`, `release`, `external` and
   `authority` can also be answered by a permission that a person has recorded; `protection`,
-  `security`, `deletion`, `irreversible` and `money` never.
+  `security`, `deletion`, `irreversible` and `money` never. `null`: the one above you may decide.
+  If the same question was asked here before with a word, `null` does not take it back.
 
 ## After every call
 
@@ -62,4 +63,5 @@ message by hand.
 shows what is open; look there at the start of a session and before you end your work.
 
 Chats of two projects have no common folder. There the
-[question card](../../../cards/question-card.md) goes on.
+[question card](../../../cards/question-card.md) goes on. There `red_reason` says who decides,
+with the same words or `null`; without it the card comes back.

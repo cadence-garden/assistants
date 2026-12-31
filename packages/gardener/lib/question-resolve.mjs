@@ -75,7 +75,7 @@ function recordFinding(root,record,finding,runId){
 }
 
 // spec: {requestId, question (the blocked event ID), at, found?: {source: file|tracker|history, where, value}, runId?}
-export function resolveQuestion({project,requestId,question,at,found,runId,env=process.env}){
+export function resolveQuestion({project,requestId,question,at,found,runId,red_reason,other_matter,env=process.env}){
  const root=projectRoot(project);
  const missing=[['requestId',requestId],['question',question],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
@@ -94,9 +94,9 @@ export function resolveQuestion({project,requestId,question,at,found,runId,env=p
   next:'Read the files, the tracker and the history this Gardener can reach, then run question-resolve again with found: {source, where, value}. Only a question whose answer the person alone holds goes up, together with every other such question in one ask (assignment-escalate; in an unattended run, park).'};
  const answer=`It's in the ${source}: ${source==='handoff'?where.slice('handoff.'.length):where} = ${typeof value==='string'?value:JSON.stringify(value)}`;
  const holder=record.ticket.caller,revision=(card?.answer?.revision||0)+1;
- const relayed=card?relayAnswer({project:root,requestId,question,at,answer,answeredBy:holder,note:`answered from the ${source}`,
+ const relayed=card?relayAnswer({project:root,requestId,question,at,answer,answeredBy:holder,red_reason,other_matter,note:`answered from the ${source}`,
   cardAnswer:{text:answer,decided_by:holder,level:'green',basis:`${source} ${where}`,authority_source:source,reversible:true,how_to_undo:'answer again with the next revision',answered_at:at,revision,...(revision>1?{supersedes:`${card.request_id}#r${revision-1}`}:{})}})
-  :relayAnswer({project:root,requestId,question,answer,answeredBy:holder,at});
+  :relayAnswer({project:root,requestId,question,answer,answeredBy:holder,at,red_reason,other_matter});
  if(!relayed.ok)return relayed;
  const finding=source==='handoff'?{kind:FINDING_HANDOFF_NOT_READ,role,requestId,question:asked,where,at,...(run?{runId:run}:{})}:null;
  const counted=finding?recordFinding(root,record,finding,run):{writes:[],replace:null};
@@ -140,6 +140,8 @@ export function intakeEvent({project,requestId,event,runId,env=process.env}){
  const recorded=recordEvent({project,requestId,event:e});
  if(!asks||!recorded.ok||recorded.status!=='applied')return recorded;
  const root=projectRoot(project),record=readAssignment(root,requestId),entry=record?.history.find(h=>h.id===e.id);
+ // Nobody has said who decides: then it is not answered by itself, whatever the handoff holds.
+ if(recorded.who_decides)return recorded;
  if(!entry||!fromHandoff(record.ticket,{question:entry.questionCard?.question||entry.question,asksFor:entry.questionCard?.asks_for}).found)return recorded;
  const resolved=resolveQuestion({project:root,requestId,question:e.id,at:e.at,runId,env});
  return resolved.ok?{...resolved,intake:'answered-at-intake',writes:[...new Set([...(recorded.writes||[]),...resolved.writes])]}:{...recorded,intakeAnswer:resolved};

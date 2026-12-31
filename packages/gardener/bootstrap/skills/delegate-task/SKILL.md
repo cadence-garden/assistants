@@ -82,7 +82,8 @@ Every message to a delegate is a card (Assistant Base communication contract,
    with Return to, On arrival run and With this context filled. The delegate fills Result,
    Outcome and limitations, and Useful context, and sends it back as its reply.
 3. **Questions.** A delegate's question comes to you as a Request card or question card with
-   `sources_checked`. You answer it with a card, too.
+   `sources_checked` and `red_reason`: a word if only the person may decide, `null` if you may.
+   You answer it with a card, too.
 
 The Assistant Base hooks, which `cadence-gardener hooks install` registers with the owner's
 consent, enforce this:
