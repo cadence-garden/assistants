@@ -14,6 +14,7 @@ import {configReport,OWNER_COMMAND,readConfig,writerFolders} from './hook-config
 import {ownRoleIds} from './role.mjs';
 import {loadInstalledPlant,plantPackage} from './plant-package.mjs';
 import {isGardenerOnlyGarden} from './registry.mjs';
+import {assistantNames} from './installed-assistants.mjs';
 
 export const LAYER = 'gardener';
 export const GARDENER_HOOK_PACKAGES = ['@cadence-garden/assistant-base', metadata.name];
@@ -42,7 +43,7 @@ function installedRoles(root) {
     if (Object.values(lock.packages || {}).some(p => p.link)) return null;
     const only = isGardenerOnlyGarden(root);
     if (!only && plantPackage(root) === pkg.name) return null;
-    const roles = [...new Set([...ownRoleIds(), ...(only ? [] : loadInstalledPlant(root).roles().map(r => r.id))])].sort();
+    const roles = [...new Set([...ownRoleIds(), ...(only ? [] : loadInstalledPlant(root).roles().map(r => r.id)), ...assistantNames(root)])].sort();
     return {roles, rolesFrom: Object.fromEntries(files.map(([f, bytes]) => [f, crypto.createHash('sha256').update(bytes).digest('hex')]))};
   } catch { return null; }
 }

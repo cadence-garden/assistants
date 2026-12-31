@@ -30,6 +30,7 @@ import {IDENTITY,CONDUCT_NEXT} from '../lib/identity.mjs';
 import {checkCaller} from '../lib/callers.mjs';
 import {BOUNDARIES,ROUTE,activeRules,conductIndex,fullCatalog} from '../lib/conduct-view.mjs';
 import {answerLimit,readable,textsFirst} from '../lib/readable.mjs';
+import {assistantNames,assistantWith,installedAssistants,withAssistants} from '../lib/installed-assistants.mjs';
 import {boundaryText,helperText,ownRules,roleStart,rulesText} from '../lib/role-start.mjs';
 import {conductStart,groupContexts,momentContexts} from '../lib/conduct-start.mjs';
 import {usageAtStart} from '../lib/usage-guard.mjs';
@@ -79,9 +80,11 @@ const contextFlags=(from=flags)=>({...(from.profile!==undefined?{profile:from.pr
 // The installed roles come from the process package, or from the Gardener's own layer. A damaged package
 // is reported by the command that needs it.
 let installedPlantMemo;
-const plantOrNull=root=>{if(installedPlantMemo===undefined)try{installedPlantMemo=isGardenerOnlyGarden(root)?gardenerLayer():loadInstalledPlant(root);}catch{installedPlantMemo=null;}return installedPlantMemo;};
+const plantOrNull=root=>{if(installedPlantMemo===undefined)try{installedPlantMemo=withAssistants(root,isGardenerOnlyGarden(root)?gardenerLayer():loadInstalledPlant(root));}catch{installedPlantMemo=null;}return installedPlantMemo;};
 // An assistant that the project wrote itself (.cadence/custom/agents/<id>/) resolves as the Gardener's
 // own roles do: its texts with its parents and the installed Base Assistant.
+// The package that a role comes from: an installed assistant, else the process package; null where there is neither.
+const packageOf=(root,roleId)=>assistantWith(root,roleId)?.plant??(isGardenerOnlyGarden(root)?null:loadInstalledPlant(root));
 const isCustom=(root,id)=>typeof id==='string'&&customRoleIds(root,plantOrNull(root)).includes(id);
 const byMap=(root,id)=>ownRoleIds().includes(id)||isCustom(root,id);
 const additionsFor=(root,roleId)=>projectAdditions(root).filter(a=>!(String(a?.path).startsWith(`${CUSTOM}/agents/${roleId}/`)&&isCustom(root,roleId)));
@@ -105,8 +108,9 @@ const customInterface=(root,id)=>{
 const callerOf=(root,roleId)=>{
  if(typeof roleId!=='string')return null;
  const plant=plantOrNull(root),unfinished=installedRoleIds(plant).has(roleId)?null:refusedAssistants(root,plant).find(r=>r.id===roleId);if(unfinished)throw Error(unfinished.message);
- if(isGardenerOnlyGarden(root)||byMap(root,roleId))return null;
- return checkCaller(root,loadInstalledPlant(root).roles().find(r=>r.id===roleId),{caller:flags.caller});
+ if(byMap(root,roleId))return null;
+ const from=packageOf(root,roleId);if(!from)return null;
+ return checkCaller(root,from.roles().find(r=>r.id===roleId),{caller:flags.caller});
 };
 // The role a ticket really goes to: the named recipient, or the owner its document, resource or
 // path resolves to.
@@ -114,13 +118,13 @@ const recipientRole=(root,ticket)=>{
  if(!ticket||typeof ticket!=='object')return null;
  let r;try{r=chooseRecipient(root,ticket).recipient;}catch{return null;} // delegateTask reports it
  const names=[r?.name,r?.id,r?.gardener].filter(n=>typeof n==='string'||typeof n==='number').map(roleKey);
- const ids=[...(isGardenerOnlyGarden(root)?[]:loadInstalledPlant(root).roles().map(x=>x.id)),...customRoleIds(root,plantOrNull(root))];
+ const ids=[...(isGardenerOnlyGarden(root)?[]:loadInstalledPlant(root).roles().map(x=>x.id)),...assistantNames(root),...customRoleIds(root,plantOrNull(root))];
  return ids.find(id=>names.includes(roleKey(id)))??null;
 };
 // `route` answers `publish` for a plain outside write. A garden without that role says so.
 const withPublisher=(root,r)=>{
  if(r.action!=='publish')return r;
- const installed=!isGardenerOnlyGarden(root)&&loadInstalledPlant(root).roles().some(x=>x.id===r.owner);
+ let installed=false;try{installed=packageOf(root,r.owner)?.roles().some(x=>x.id===r.owner);}catch(error){if(!isGardenerOnlyGarden(root)&&!assistantNames(root).includes(r.owner))throw error;} // a damaged assistant is one that is not there; `roles` and `doctor` name it
  return installed?{...r,command:'npm run gardener -- delegate-context '+r.owner}:{...r,owner:'gardener',run_by:'gardener',unavailable:r.owner,meta:{why:`${r.owner} is not installed in this garden: prepare the exact text and its target, say that the write needs ${r.owner}, and do not write it yourself`}};
 };
 const withCaller=(root,roleId,load,show=(value)=>read(root,view(root,value,roleId)))=>{const c=callerOf(root,roleId);if(c&&!c.ok)out(c,1);else show({ok:true,...(c?{callerCheck:c.callerCheck}:{}),...load()});};
@@ -128,11 +132,11 @@ const withCaller=(root,roleId,load,show=(value)=>read(root,view(root,value,roleI
 const recordsRuns=root=>extensionModules(installedExtensions(root)).some(m=>m.triggers.includes('run.record'));
 // A Skill that its package marks as planned loads like any other, as a guide: the answer says so and
 // has its text. A ticket for it is accepted with the same note; `route` still says that it is planned.
-const plannedSkill=(root,roleId,ids)=>isGardenerOnlyGarden(root)?undefined:loadInstalledPlant(root).capabilities().find(c=>ids.includes(c.id)&&c.actor===roleId&&/^planned\b/i.test(c.status||''));
+const plannedSkill=(root,roleId,ids)=>packageOf(root,roleId)?.capabilities().find(c=>ids.includes(c.id)&&c.actor===roleId&&/^planned\b/i.test(c.status||''));
 const withPlanned=(root,roleId,contexts,value)=>{
  const skill=plannedSkill(root,roleId,[...contexts,...(typeof flags.operation==='string'?[flags.operation]:[])]);if(!skill)return {value,planned:{},skill:null};
  const resources=[...value.resources];
- if(skill.entry&&!resources.some(r=>r.path===skill.entry)){const absolute=loadInstalledPlant(root).resource(skill.entry,skill.owner);resources.push({owner:skill.owner,path:skill.entry,absolute,layer:'task',content:fs.readFileSync(absolute,'utf8')});}
+ if(skill.entry&&!resources.some(r=>r.path===skill.entry)){const absolute=packageOf(root,roleId).resource(skill.entry,skill.owner);resources.push({owner:skill.owner,path:skill.entry,absolute,layer:'task',content:fs.readFileSync(absolute,'utf8')});}
  return {skill:skill.id,value:{...value,resources},planned:{planned:plannedNote(skill.id)}};
 };
 const plannedNote=id=>`${id} is planned and not released. Its text may serve as a guide. The rules of your role decide whether you do this work or return the card. Nothing counts as verified by this Skill. Say in your result what was missing.`;
@@ -141,8 +145,9 @@ const plannedNote=id=>`${id} is planned and not released. Its text may serve as 
 // that cannot be loaded is named. `skills`, `tickets`, `forms`: what the texts name for a later step.
 const wholeTask=(root,roleId,value,operation)=>{
  const none={value,ids:operation?[operation]:[],skills:[],tickets:[],forms:[],procedure:{}};
- if(byMap(root,roleId)||isGardenerOnlyGarden(root))return none;
- const plant=loadInstalledPlant(root),index=skillIndex(plant),{steps,missing}=operation?taskSteps(index,operation):{steps:[],missing:[]};
+ if(byMap(root,roleId))return none;
+ const plant=packageOf(root,roleId);if(!plant)return none;
+ const index=skillIndex(plant),{steps,missing}=operation?taskSteps(index,operation):{steps:[],missing:[]};
  const lost=missing.map(m=>`${m.of} names ${m.text} as its base, and ${m.role?`that Skill belongs to ${m.role}`:'no installed package has it'}.`),resources=[],seen=new Set(),read=[];
  for(const s of steps.length?steps:[{id:operation}]){
   let own=value;
@@ -186,7 +191,7 @@ const operationFlags=(root,roleId,operation)=>{
    const known=id=>{try{loadInstalledContext(root,{roleId,contexts:[id]});return true;}catch(e){if(/^Unknown contextual operation/.test(e.message))return false;throw e;}};
    // A planned Skill loads with its module, if it has one; withPlanned adds its text.
    if(plannedSkill(root,roleId,[operation]))return known(operation)?{contexts:operation}:{};
-   const skill=isGardenerOnlyGarden(root)?undefined:loadInstalledPlant(root).capabilities().find(c=>c.id===operation);
+   const skill=packageOf(root,roleId)?.capabilities().find(c=>c.id===operation);
    if(skill&&skill.actor!==roleId)throw Error(`${operation} is not an operation of ${roleId}: another role owns it.`);
    // A Skill that this garden has not enabled is an error; its module alone would be half of it.
    if(skill)throw Error(`${operation} is not runnable in this garden.`);
@@ -199,7 +204,7 @@ const operationFlags=(root,roleId,operation)=>{
 // The command a helper runs first. An unknown role or operation is an error here, before the
 // helper starts, and not a surprise for the helper.
 const firstAction=(root,roleId,operation)=>{
- const own=byMap(root,roleId),plant=isGardenerOnlyGarden(root)?null:loadInstalledPlant(root);
+ const own=byMap(root,roleId),plant=own?null:packageOf(root,roleId);
  if(!own&&!plant?.roles().some(r=>r.id===roleId))throw Error('Unknown role: '+roleId);
  const {contexts}=operationFlags(root,roleId,operation);
  if(own&&(contexts||isCustom(root,roleId)))loadByMap(root,roleId,contexts?[contexts]:[]);
@@ -511,8 +516,8 @@ try{
    read(root,{ok:true,...loadTaskContext(root,positional[0],{...contextFlags(),...(flags.flow!==undefined?{flowId:flags.flow}:{})})});
   }else if(command==='roles'){
    // Who works here: the installed roles by ID, and the project's own assistants with their operations.
-   const plant=plantOrNull(root),refused=refusedAssistants(root,plant).map(r=>r.message);
-   read(root,{ok:true,roles:[...new Set([...ownRoleIds(),...(plant?.roles?.()||[]).map(r=>r.id)])].sort(),...(plant===null?{not_loaded:`The installed process package cannot load, so its roles and the project's own assistants are not listed here. Run: ${commandPrefix(root)}doctor`}:{}),...(refused.length?{not_used:refused}:{}),project_assistants:customAssistants(root,plant).map(({checkedWith,...a})=>({...a,...(a.problem?{}:{start:briefCommand(root,a.id)})}))},{key:'project_assistants'});
+   const plant=plantOrNull(root),packages=installedAssistants(root),refused=[...packages.refused,...refusedAssistants(root,plant)].map(r=>r.message);
+   read(root,{ok:true,roles:[...new Set([...ownRoleIds(),...(plant?.roles?.()||[]).filter(r=>!packages.refused.some(p=>p.package===r.owner&&p.ids.includes(r.id))).map(r=>r.id),...packages.assistants.map(a=>a.id)])].sort(),...(packages.assistants.length?{installed_assistants:packages.assistants.map(a=>({id:a.id,package:a.package,version:a.version,start:briefCommand(root,a.id)}))}:{}),...(plant===null?{not_loaded:`The installed process package cannot load, so its roles and the project's own assistants are not listed here. Run: ${commandPrefix(root)}doctor`}:{}),...(refused.length?{not_used:refused}:{}),project_assistants:customAssistants(root,plant).map(({checkedWith,...a})=>({...a,...(a.problem?{}:{start:briefCommand(root,a.id)})}))},{key:'project_assistants'});
   }else if(command==='skills'){
    const s=setup(root);read(root,{ok:true,setup:s,skills:loadSkills(root).map(k=>({name:k.name,entry:k.entry,path:k.path,source:k.source,routable:k.routable,owner:k.owner,run_by:k.run_by,ready:k.routable?(k.readiness?.status || 'check the skill own prerequisites'):'gardener',description:k.description,status:k.status,prerequisites:k.prerequisites||[],readiness:k.readiness||null,task_context:k.task_context||null}))},{key:'skills'});
   }else if(command==='status'){

@@ -1,6 +1,6 @@
 {
   "name": "@cadence-garden/gardener",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Gardener: your project's AI assistant, part of Cadence.",
   "license": "Apache-2.0",
   "engines": {

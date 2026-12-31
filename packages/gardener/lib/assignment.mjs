@@ -12,6 +12,7 @@ import {frontmatter} from './registry.mjs';
 import {children} from './project.mjs';
 import {knownRoleIds,roleKey} from './role.mjs';
 import {loadInstalledPlant} from './plant-package.mjs';
+import {withAssistants} from './installed-assistants.mjs';
 import {differing,cardDiffering,otherContent,sameContent} from './known-key.mjs';
 import {Marks,askDiffers,sameAsk,nodesOf,itemOf,matterOf,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
 import {validatePreferences,ticketPreferences} from './preferences.mjs';
@@ -1378,7 +1379,7 @@ export function recordMarker(root,{ticket,recipient}){
  return names.some(n=>others.has(roleKey(n))||/^[^\p{L}]*gardener\s+\S/iu.test(n))?null:marker;
 }
 function roleNames(root){
- try{const plant=loadInstalledPlant(root,{required:false})??undefined;return new Set(['gardener',...knownRoleIds(root,plant)].map(roleKey));}catch{return null;}
+ try{const plant=withAssistants(root,loadInstalledPlant(root,{required:false})??{roles:()=>[]});return new Set(['gardener',...knownRoleIds(root,plant)].map(roleKey));}catch{return null;}
 }
 function otherGardeners(root){
  const found=[];

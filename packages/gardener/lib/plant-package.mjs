@@ -7,13 +7,13 @@ export const ASSISTANT_BASE_PLANT='@cadence-garden/assistant-base';
 // its own Assistant Base foundation (an exact peer). Process Plants build on the Gardener, so the
 // Gardener never names them; it finds them in the installed garden (declaredPlants).
 export const KNOWN_PLANTS=Object.freeze([ASSISTANT_BASE_PLANT]);
-const GARDENER='@cadence-garden/gardener';
+export const GARDENER='@cadence-garden/gardener';
 // One process per project. Without this file Assistant Base is missing or older than the Gardener's own: `doctor` says so.
 const onlyOne=(()=>{try{return createRequire(import.meta.url)(ASSISTANT_BASE_PLANT+'/one-process');}catch(error){if(['MODULE_NOT_FOUND','ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(error.code))return null;throw error;}})();
 // Unpublished project layer and default entry of a Plant source repository.
 export const PLANT_SOURCE_LAYER='.cadence/gardener';
 export const PLANT_SOURCE_ENTRY=PLANT_SOURCE_LAYER+'/AGENTS.md';
-const NAME=/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/;
+export const NAME=/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/;
 const MODES=['consumer','plant-source'];
 
 function readManifest(root){

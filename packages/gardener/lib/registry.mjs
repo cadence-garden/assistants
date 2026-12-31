@@ -9,6 +9,7 @@ import {createRequire} from 'node:module';
 import {plantPackage,loadInstalledPlant,integrityError,layerRoot,projectMode,expectedPlantVersion,PLANT_SOURCE_LAYER,NO_PLANT,ASSISTANT_BASE_PLANT} from './plant-package.mjs';
 import {catalog as extensionCatalog,catalogNotes} from './add-extension.mjs';
 import {ownRoleIds,roleContextModules} from './role.mjs';
+import {assistantWith} from './installed-assistants.mjs';
 import {testModeModule} from './execution-mode.mjs';
 import {metadata as gardenerMetadata} from './files.mjs';
 import {contextOptions,selectGardenerContext,contextualExtension,gardenerModules,gardenerRevision,sharedCatalog,sameOperation} from './contextual-conduct.mjs';
@@ -119,7 +120,7 @@ export const runnable = status => !status || /^active\b/i.test(status);
 // its own modules that none of them names, the operation that loads it. A module of a Skill that
 // this garden cannot run is left out: alone it would be half of the task.
 export function roleOperations(projectRoot, roleId, modules = []) {
-  const declared = isGardenerOnlyGarden(projectRoot) ? [] : capabilitiesOf(projectRoot, loadInstalledPlant(projectRoot));
+  const theirs = assistantWith(projectRoot, roleId), declared = theirs ? capabilitiesOf(projectRoot, theirs.plant) : isGardenerOnlyGarden(projectRoot) ? [] : capabilitiesOf(projectRoot, loadInstalledPlant(projectRoot));
   const names = new Set([...loadSkills(projectRoot).filter(s => s.owner === roleId && s.routable).map(s => s.name),
     ...declared.filter(c => c.actor === roleId && c.public === false && runnable(c.status)).map(c => c.id)]);
   const known = new Set(declared.map(c => c.id));
@@ -343,14 +344,15 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
  if(roleId&&helperId)throw Error('Select a specialist role or a Gardener helper separately.');
  // A Gardener-only garden has no process Plant yet: Gardener conduct composes from the
  // Gardener's own layer (its roles over the Assistant Base). Plant work routes to add.
- const gardenerOnly=isGardenerOnlyGarden(projectRoot);
- const selectedPackage=gardenerOnly?null:plantPackage(projectRoot);
+ // The role of an installed assistant composes from its own package.
+ const theirs=roleId?assistantWith(projectRoot,roleId):null,gardenerOnly=!theirs&&isGardenerOnlyGarden(projectRoot);
+ const selectedPackage=gardenerOnly||theirs?null:plantPackage(projectRoot);
  if(gardenerOnly){
   // The Gardener's own roles (gardener, interpreter) compose from its layer; process roles need a plant.
   if(roleId&&!ownRoleIds().includes(roleId))throw Error(gardenerOnlyRoleMessage(roleId));
   if(!roleId&&helperId!=='gardener')throw Error(NO_PLANT);
  }
- const plant=gardenerOnly?gardenerLayer():installedPlant(projectRoot);
+ const plant=theirs?theirs.plant:gardenerOnly?gardenerLayer():installedPlant(projectRoot);
  if(selectedPackage){
   if(plant.name!==selectedPackage)throw Error('Installed Plant identity does not match the selected package binding.');
   const expected=expectedPlantVersion(projectRoot,projectMode(projectRoot),gardenerMetadata);
@@ -365,7 +367,7 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
   // Explicit bounded helpers are discoverable metadata but deliberately absent
   // from the public skill list. Preserve effective project actor/status overrides.
   let skill=loadSkills(projectRoot).find(s=>s.name===capabilityId);
-  if(!skill){const declared=capabilitiesOf(projectRoot,plant).find(c=>c.id===capabilityId&&c.public===false);if(declared)skill={owner:declared.actor,routable:runnable(declared.status)};}
+  if(!skill){const declared=capabilitiesOf(projectRoot,plant).find(c=>c.id===capabilityId&&(theirs||c.public===false));if(declared)skill={owner:declared.actor,routable:runnable(declared.status)};}
   if(!skill||!skill.routable)throw Error('Selected capability is absent or not runnable.');if(skill.owner!==roleId)throw Error('Requested role does not own the selected project capability.');
  }
  const effectiveContexts=[...mode.contexts,...(roleId?['agent.delegate']:helperId==='plant'?['plant.setup']:helperId==='create-garden'?['garden.create']:[])];
@@ -390,10 +392,10 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
 // Compatibility follows declared metadata, never a caught integrity/resource error.
 export function loadDelegateContext(projectRoot,{roleId,capabilityId,flowId,contexts=[],profile='contextual'}={}){
  // A Gardener-only garden delegates to the Gardener's own roles from its own layer.
- const gardenerOnly=isGardenerOnlyGarden(projectRoot);
+ const theirs=assistantWith(projectRoot,roleId),gardenerOnly=!theirs&&isGardenerOnlyGarden(projectRoot);
  if(gardenerOnly&&!ownRoleIds().includes(roleId))throw Error(gardenerOnlyRoleMessage(roleId));
- const plant=gardenerOnly?gardenerLayer():installedPlant(projectRoot);
- if(!gardenerOnly&&plant.name!==plantPackage(projectRoot))throw Error('Installed process package identity failed.');
+ const plant=theirs?theirs.plant:gardenerOnly?gardenerLayer():installedPlant(projectRoot);
+ if(!gardenerOnly&&!theirs&&plant.name!==plantPackage(projectRoot))throw Error('Installed process package identity failed.');
  {const integrity=plant.verify();if(!integrity.valid)throw integrityError('Installed process package integrity failed.',integrity);}
  const role=plant.roles().find(r=>r.id===roleId);if(!role)throw Error('Unknown role: '+roleId);
  if(role.contextual!==undefined&&plant.contextualRepresentationVersion!==1)throw Error('Installed Plant lacks scoped contextual representation support.');

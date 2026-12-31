@@ -6,6 +6,7 @@ import {installProblems} from './install-check.mjs';
 import {projectMode,layerRoot,integrityError,loadInstalledPlant,PLANT_SOURCE_LAYER} from './plant-package.mjs';
 import {knownRoleIds,customDir,BASE_ROLE} from './role.mjs';
 import {customWarnings} from './custom-roles.mjs';
+import {assistantNames,installedAssistants,withAssistants} from './installed-assistants.mjs';
 import {hooksReport} from './gardener-hooks.mjs';
 import {installedExtensions} from './registry.mjs';
 import {extensionDoctors} from './extensions.mjs';
@@ -66,7 +67,7 @@ export function projectAssistantWarnings(root){
  try{plant=loadInstalledPlant(root,{required:false})??undefined;const v=typeof plant?.verify==='function'?plant.verify():null;if(v?.valid===false)throw integrityError('Its files are not the released ones.',v);}catch(error){damage=error.message;}
  const damaged=damage?[`The installed process package is damaged. Its roles and the project's own assistants do not load until it is installed again. ${damage}`]:[];
  const base=id=>{try{return id===BASE_ROLE?createRequire(import.meta.url)(ASSISTANT_BASE).resolveContext({consumer:root,roleId:id,profile:'contextual',contexts:[]}).inheritance.chain.find(l=>l.id===id).definition.revision:null;}catch{return null;}};
- try{return [...damaged,...customWarnings(root,plant,base)];}catch(error){return [`The project's own assistants could not be checked: ${error.message}`];}
+ try{return [...damaged,...installedAssistants(root).refused.map(r=>r.message),...customWarnings(root,plant&&withAssistants(root,plant),base)];}catch(error){return [`The project's own assistants could not be checked: ${error.message}`];}
 }
 
 // A rule file above this size has no room in the first answer of a role.
@@ -77,7 +78,7 @@ export function additionWarnings(root){
  let pkg;try{pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));}catch{return [];}
  const list=pkg?.cadence?.projectAdditions;if(!Array.isArray(list))return [];
  const out=[],folder=id=>/^[A-Za-z0-9._-]+$/.test(id)&&fs.existsSync(path.join(customDir(root),'agents',id));let roles=null,skills=[];
- try{const plant=loadInstalledPlant(root,{required:false})??undefined;roles=knownRoleIds(root,plant);skills=(plant?.capabilities?.()??[]).filter(c=>c.entry&&!/^planned\b/i.test(c.status||'')).map(c=>c.id);}catch{} // a damaged package is reported by its own check
+ try{const plant=loadInstalledPlant(root,{required:false})??undefined;roles=new Set([...knownRoleIds(root,plant),...assistantNames(root)]);skills=(plant?.capabilities?.()??[]).filter(c=>c.entry&&!/^planned\b/i.test(c.status||'')).map(c=>c.id);}catch{} // a damaged package is reported by its own check
  for(const a of list){
   const rel=typeof a==='string'?a:a?.path;
   if(typeof rel!=='string'||!rel){out.push('package.json cadence.projectAdditions has an entry without a path.');continue;}

@@ -433,6 +433,20 @@ npx cadence-gardener guard remove --yes
 If `core.hooksPath` already points somewhere else, the guard does not replace it without
 `--replace`. Git's `--no-verify` skips the guard.
 
+## Installed assistants
+
+An assistant can come as a package of its own, beside the Gardener and with or without a process package.
+Install it as a dependency of the project. It counts when `package.json` names it, it lies in the project's
+`node_modules` and it builds on Assistant Base. Nothing has to be registered.
+
+`roles` then lists it under `installed_assistants` with its package, its version and the command that starts it.
+`role <id>` gives its text together with the rules of Assistant Base; `brief`, `interface`, `delegate-task` and
+`way` know it too. Its own instructions come from its package, not from the Gardener.
+
+A package that is damaged or does not load stops nothing else: `roles` names it under `not_used` with the
+reason, and so does `doctor`. A role that the Gardener, Assistant Base or the process package has already stays
+theirs. If two packages bring the same role, neither is used until one of them is removed.
+
 ## Your own assistants and skills
 
 Keep the project's own assistants and skills under `.cadence/custom/`. An assistant is a
