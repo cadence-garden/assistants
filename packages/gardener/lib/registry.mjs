@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import {plantPackage,loadInstalledPlant,integrityError,layerRoot,projectMode,expectedPlantVersion,PLANT_SOURCE_LAYER,NO_PLANT,ASSISTANT_BASE_PLANT} from './plant-package.mjs';
 import {catalog as extensionCatalog,catalogNotes} from './add-extension.mjs';
 import {ownRoleIds,roleContextModules} from './role.mjs';
-import {assistantWith} from './installed-assistants.mjs';
+import {assistantWith,unknownRole} from './installed-assistants.mjs';
 import {testModeModule} from './execution-mode.mjs';
 import {metadata as gardenerMetadata} from './files.mjs';
 import {contextOptions,selectGardenerContext,contextualExtension,gardenerModules,gardenerRevision,sharedCatalog,sameOperation} from './contextual-conduct.mjs';
@@ -349,7 +349,7 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
  const selectedPackage=gardenerOnly||theirs?null:plantPackage(projectRoot);
  if(gardenerOnly){
   // The Gardener's own roles (gardener, interpreter) compose from its layer; process roles need a plant.
-  if(roleId&&!ownRoleIds().includes(roleId))throw Error(gardenerOnlyRoleMessage(roleId));
+  if(roleId&&!ownRoleIds().includes(roleId))throw Error(unknownRole(projectRoot,roleId,gardenerOnlyRoleMessage(roleId)));
   if(!roleId&&helperId!=='gardener')throw Error(NO_PLANT);
  }
  const plant=theirs?theirs.plant:gardenerOnly?gardenerLayer():installedPlant(projectRoot);
@@ -361,6 +361,7 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
  if(typeof plant.verify!=='function')throw Error('Installed process package integrity failed.');
  {const integrity=plant.verify();if(!integrity.valid)throw integrityError(gardenerOnly?'Installed Gardener layer integrity failed.':'Installed process package integrity failed.',integrity);}
  if(interfaceOnly&&!roleId)throw Error('Role interface requires an explicit role.');
+ if(roleId&&!theirs&&typeof plant.roles==='function'&&!plant.roles().some(r=>r.id===roleId)){const why=unknownRole(projectRoot,roleId,null);if(why)throw Error(why);}
  const method=interfaceOnly?'resolveInterface':roleId?'resolveRole':helperId==='gardener'?'resolveConduct':'resolveContext';
  if(typeof plant[method]!=='function')throw Error('Installed Plant lacks the package-based '+method+' API.');
  if(roleId&&capabilityId){
@@ -393,11 +394,11 @@ export function loadInstalledContext(projectRoot,{roleId,capabilityId,flowId,hel
 export function loadDelegateContext(projectRoot,{roleId,capabilityId,flowId,contexts=[],profile='contextual'}={}){
  // A Gardener-only garden delegates to the Gardener's own roles from its own layer.
  const theirs=assistantWith(projectRoot,roleId),gardenerOnly=!theirs&&isGardenerOnlyGarden(projectRoot);
- if(gardenerOnly&&!ownRoleIds().includes(roleId))throw Error(gardenerOnlyRoleMessage(roleId));
+ if(gardenerOnly&&!ownRoleIds().includes(roleId))throw Error(unknownRole(projectRoot,roleId,gardenerOnlyRoleMessage(roleId)));
  const plant=theirs?theirs.plant:gardenerOnly?gardenerLayer():installedPlant(projectRoot);
  if(!gardenerOnly&&!theirs&&plant.name!==plantPackage(projectRoot))throw Error('Installed process package identity failed.');
  {const integrity=plant.verify();if(!integrity.valid)throw integrityError('Installed process package integrity failed.',integrity);}
- const role=plant.roles().find(r=>r.id===roleId);if(!role)throw Error('Unknown role: '+roleId);
+ const role=plant.roles().find(r=>r.id===roleId);if(!role)throw Error(unknownRole(projectRoot,roleId));
  if(role.contextual!==undefined&&plant.contextualRepresentationVersion!==1)throw Error('Installed Plant lacks scoped contextual representation support.');
  // roles() validates declarations; selection mirrors the exact package predicate.
  // Never call resolveRole merely to inspect metadata or catch an interface error.

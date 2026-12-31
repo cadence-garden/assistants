@@ -435,14 +435,65 @@ for (const file of ['package.json', 'package-manifest.json']) for (const withPro
   assert.ok(!g.loaded().includes('@example/odd-one'), 'its code did not run');
 });
 
+for (const file of ['package.json', 'package-manifest.json']) for (const withProcess of [false, true]) test(`who asks for a role that may be in a package whose ${file} cannot be read learns that, and no advice to add a process (${withProcess ? 'with' : 'without'} a process package)`, {skip}, t => {
+  const g = garden(t, [ODD, TESTER], {process: withProcess});
+  fs.writeFileSync(path.join(g.dir('@example/odd-one'), file), '{');
+  const poor = ['role', 'brief', 'delegate-context', 'interface'].map(command => [command, refused(g.run(command, 'odd-one')).error])
+    .filter(([, error]) => !['@example/odd-one', ` ${file} `].every(part => error.includes(part)) || /process Plant|Add one first|agentic-scrum/.test(error));
+  assert.deepEqual(poor, []);
+});
+
+test('where every package can be read, an unknown role is refused in the words of before', {skip}, t => {
+  for (const withProcess of [false, true]) for (const packages of [[], [TESTER]]) {
+    const g = garden(t, packages, {process: withProcess});
+    for (const command of ['role', 'brief', 'delegate-context', 'interface']) assert.deepEqual(refused(g.run(command, 'nobody')), {ok: false, error: withProcess || command === 'brief' ? 'Unknown role: nobody' : NOT_HERE('nobody')}, command);
+  }
+});
+
+test('a dependency whose package.json cannot be read is one that cannot be checked, not an assistant that is not used', {skip}, t => {
+  const g = garden(t, [ODD, TESTER]);
+  fs.writeFileSync(path.join(g.dir('@example/odd-one'), 'package.json'), '{');
+  for (const from of [works(g.run('roles')), {not_used: g.run('doctor').j.warnings}]) {
+    const said = reasonFor(from, '@example/odd-one');
+    assert.match(said, /cannot be checked for assistants/);
+    assert.doesNotMatch(said, /(?:not |un)used/);
+  }
+});
+
 test('a package that package.json does not name is not named either when its files are no JSON', {skip}, t => {
   const g = garden(t, [{...ODD, field: null}, TESTER]);
   for (const file of ['package.json', 'package-manifest.json']) fs.writeFileSync(path.join(g.dir('@example/odd-one'), file), '{');
   for (const command of ['roles', 'doctor']) assert.ok(!JSON.stringify(g.run(command).j).includes('odd-one'), command);
 });
 
+// Some editors put a byte order mark in front of a file. npm reads such a package.json.
+const mark = file => fs.writeFileSync(file, '\uFEFF' + fs.readFileSync(file, 'utf8'));
+test('a byte order mark: a named package that is no assistant is not named by roles or doctor', {skip}, t => {
+  const g = garden(t, [{...ODD, needs: {}, roles: [], manifest: null}, TESTER]);
+  mark(path.join(g.dir('@example/odd-one'), 'package.json'));
+  assert.deepEqual(shown(works(g.run('roles'))), ['tester']);
+  for (const command of ['roles', 'doctor']) assert.ok(!JSON.stringify(g.run(command).j).includes('odd-one'), command);
+});
+
+// Assistant Base does not read such a file, so the package cannot load.
+test('a byte order mark: an installed assistant with it in its package.json is named as one that does not load, and the others work', {skip}, t => {
+  const g = garden(t, [ODD, TESTER, HELPER]);
+  mark(path.join(g.dir('@example/odd-one'), 'package.json'));
+  namedOnly(g, /does not load/, ['plain-helper', 'tester']);
+  holdsRole(joined(g.follow(g.run('role', 'plain-helper'))), 'plain-helper');
+});
+
 for (const thrown of ['null', 'undefined', "'no kettle'"]) test(`a package whose code throws ${thrown} is named, and nothing else stops`, {skip}, t => {
   namedOnly(garden(t, [{...ODD, index: `throw ${thrown};\n`}, TESTER]), new RegExp('does not load.*' + thrown.replaceAll("'", '')));
+});
+
+test('a main in a folder of the package whose name begins with two dots is inside, and the assistant works', {skip}, t => {
+  const g = garden(t, [{...TESTER, meta: {main: '..entry/index.cjs', exports: undefined}}]);
+  put(g.dir('@example/tester'), '..entry/index.cjs', "module.exports = require('../index.cjs');\n");
+  const j = works(g.run('roles'));
+  assert.equal(j.not_used, undefined, JSON.stringify(j.not_used));
+  assert.deepEqual(shown(j), ['tester']);
+  holdsRole(joined(g.follow(g.run('role', 'tester'))), 'tester');
 });
 
 for (const [what, main] of [['main leads', '../../../outside/index.cjs'], ['main stands in a linked folder that leads', 'code/index.cjs']]) test(`a package whose ${what} out of its folder is named, and that code does not run`, {skip}, t => {

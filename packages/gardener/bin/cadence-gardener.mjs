@@ -30,7 +30,7 @@ import {IDENTITY,CONDUCT_NEXT} from '../lib/identity.mjs';
 import {checkCaller} from '../lib/callers.mjs';
 import {BOUNDARIES,ROUTE,activeRules,conductIndex,fullCatalog} from '../lib/conduct-view.mjs';
 import {answerLimit,readable,textsFirst} from '../lib/readable.mjs';
-import {assistantNames,assistantWith,installedAssistants,withAssistants} from '../lib/installed-assistants.mjs';
+import {assistantNames,assistantWith,installedAssistants,unknownRole,withAssistants} from '../lib/installed-assistants.mjs';
 import {boundaryText,helperText,ownRules,roleStart,rulesText} from '../lib/role-start.mjs';
 import {conductStart,groupContexts,momentContexts} from '../lib/conduct-start.mjs';
 import {usageAtStart} from '../lib/usage-guard.mjs';
@@ -205,7 +205,7 @@ const operationFlags=(root,roleId,operation)=>{
 // helper starts, and not a surprise for the helper.
 const firstAction=(root,roleId,operation)=>{
  const own=byMap(root,roleId),plant=own?null:packageOf(root,roleId);
- if(!own&&!plant?.roles().some(r=>r.id===roleId))throw Error('Unknown role: '+roleId);
+ if(!own&&!plant?.roles().some(r=>r.id===roleId))throw Error(unknownRole(root,roleId));
  const {contexts}=operationFlags(root,roleId,operation);
  if(own&&(contexts||isCustom(root,roleId)))loadByMap(root,roleId,contexts?[contexts]:[]);
  else if(contexts)loadInstalledContext(root,{roleId,contexts:[contexts]});
