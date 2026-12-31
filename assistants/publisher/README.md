@@ -19,7 +19,7 @@ node assistants/publisher/verify.mjs
 node assistants/publisher/program/connect/trials/stop-at-freeze-try.mjs
 ```
 
-The first command checks the portable file inventory, the pinned Toolshed checker,
+The first command checks the portable file inventory, the pinned content checker,
 the runtime imports and the shape of the GitHub profile. The second runs a
 self-contained test with temporary files and simulated command responses.
 It exercises the real content checker. Neither command needs GitHub credentials.
@@ -31,7 +31,7 @@ The offline test supplies a separate runner for all reads.
 ## Integrate the connector
 
 1. Read the [connector contract](program/connect/card.md). Keep the source tree
-   together with the [Toolshed checker](../../packages/assistant-base/toolshed/payload/skills/publisher/publication-execute/scripts/egress_check.py).
+   together with the [content checker](../../packages/publisher/payload/skills/publisher/publication-execute/scripts/egress_check.py).
    The checker is resolved relative to the connector. Project settings and state
    belong in a separate, access-controlled working directory.
 2. Review the [sample GitHub profile](program/connect/github.json). Publisher

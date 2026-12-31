@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const EGRESS = fileURLToPath(new URL("../../../../packages/assistant-base/toolshed/payload/skills/publisher/publication-execute/scripts/egress_check.py", import.meta.url));
+const EGRESS = fileURLToPath(new URL("../../../../packages/publisher/payload/skills/publisher/publication-execute/scripts/egress_check.py", import.meta.url));
 const EGRESS_SHA = "df8ab58b40201b0e4fc73313f2115ab095e2f526fad21b7dab8d8761e4120b86";
 const TERMS = ".cadence/publisher/private-terms.yaml";
 const LIVE_TRAIL = ".cadence/publisher/write-trail.jsonl";

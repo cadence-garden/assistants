@@ -1,6 +1,6 @@
 {
   "name": "@cadence-garden/qa-engineer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "QA Engineer: abstract profession template for Cadence assistants.",
   "license": "Apache-2.0",
   "engines": {
@@ -27,6 +27,6 @@
     "NOTICE"
   ],
   "peerDependencies": {
-    "@cadence-garden/assistant-base": "^0.5.0"
+    "@cadence-garden/assistant-base": "^0.6.0"
   }
 }

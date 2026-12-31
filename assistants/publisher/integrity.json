@@ -1,7 +1,7 @@
 {
   "format": "publisher-portable-v1",
   "files": {
-    "README.md": "7061cd4cc4a3bdda5b72a50363719017367c23fa61f49c26b2662bec0fca782d",
+    "README.md": "a2eaef721ee754554c939693db70c75ce741e1f43c302e88925384c3c2a6029d",
     "assistant-blocks/attachments/index.mjs": "9d6c382b30afaa17ad1b9fc8b6e64e931fe6bbcb9e2e2adf2642a0aa076bfa00",
     "assistant-blocks/claim/v1/index.mjs": "59f7e093c8f55466fe3373566a5fb1b2c182d93fa67a1b3813ba4b97b9a99edc",
     "assistant-blocks/store/v1/index.mjs": "742fc61b991e479ecb603565a981593b90659167e8bf6230cf31caf90a67f5b0",
@@ -10,8 +10,8 @@
     "program/call/call.mjs": "5bec1a1471f43ae77934cfa6ca3b18430b934c339f60c524a7b1038b2870f560",
     "program/callback/callback.mjs": "65b5b2f9cb9f9cc7d520ce5bb0228bf66b201e0771824e2f9600593109c99e37",
     "program/checks/checks.mjs": "9dfc4cd25c13260a6dab4bf812b991bb15a9c255d8897c3aabd98a794fea4df2",
-    "program/connect/card.md": "ce6f9d6ffc61ca13637e3fee7d0ae9d8065663000c79cc234dd446095cdd4c7d",
-    "program/connect/connect.mjs": "764e272df7022cc6b6b02d048d4be0e2d49edcbfb08caa182dc5f4222d42b136",
+    "program/connect/card.md": "08d272764231c28be10e65337a72fdec7ca8be7b521968216eed74a6bdf7ef33",
+    "program/connect/connect.mjs": "7b8684bf14640cd726f2f117caff08987e205fb0b8dd932f2c4658ee50dfaa2f",
     "program/connect/github.json": "3a0df01eff64837b5cb2e7f2b47753a1fd20e09e7ef435e181c94f255cfa1f29",
     "program/connect/trials/stop-at-freeze-try.mjs": "16690f9bed97b729988a2072034594950a18c6fd650947ca56c63174a7fe5562",
     "program/freeze/freeze.mjs": "394be98d67783f5ebbd2db138a812291b341af3f0d06d0f1ce2f9dd61f383770",
@@ -23,7 +23,7 @@
     "program/resume/resume.mjs": "6d8a1cb93db59550f714c2e507b03bbc55db1ef82facff675a10866ae9086b58",
     "program/run/run.mjs": "411d1037aca5738c83a099e0cb131ea4f4e84050686676c62cadd67df2193815",
     "program/trail/trail.mjs": "481e438d819b7c9024b9711c5253be2deeed506778624d9af9841cb8ef3ac654",
-    "verify.mjs": "fa19f6e3ceffca6428fd5047e7d9a09ea2cf47b643600e66af8670070ee599a6"
+    "verify.mjs": "20c65649bdd8ff746d2c42c80259224257e50b849eba5f052b76513b5c75eb31"
   },
-  "total": "854341a214056976773c55ada39acafa335712b30cefb403b4cc79b68b231e60"
+  "total": "959931e890b60db41425f51bbb76b655feecffdf32b8280055a2f8c6095e81d7"
 }

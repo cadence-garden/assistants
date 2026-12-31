@@ -16,8 +16,7 @@ if (complete && !scrum) throw Error('--complete needs --scrum: the full form wal
 const composition = complete || process.argv.includes('--composition');
 const gardener = path.join(assistants, 'gardener');
 const templates = require('./build-professions.cjs').plan().map(t => t.name);
-// No process brings the Publisher's package yet: Agentic Scrum has its roles from Assistant Base, and they may be there only once.
-const extra = [...templates, ...(scrum ? [] : [require('./build-publisher.cjs').FOLDER])];
+const extra = [...templates, 'publisher'];
 const packages = [path.join(assistants, 'assistant-base'), gardener, ...extra.map(name => path.join(assistants, name))];
 if (scrum) packages.push(path.join(scrum, 'agentic-scrum'));
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -386,7 +386,7 @@
     {
       "path": ".cadence/roles/README.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "847d76a23c17f24101e4c53fe0699b878c756d06fe8f11686b3ef18496c6458c"
+      "sha256": "30d25567da9efb48a5bd3eeeec9bb2caa4706d02e0d94d2301f81b2166b96a82"
     },
     {
       "path": ".cadence/roles/library.yaml",
@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "8835558bc5fc2810960bdef66f1f495e9f4cad52e93bcfa3c0672e081b4bc7f9"
+      "sha256": "f4a836aa38c80684fc4890aac7f6738da52eaa1bf52546159249848e78fcb7e5"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -1221,7 +1221,7 @@
     {
       "path": "terraforming/roles/index.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "0ab9e5e2f31bf06d32edd4c4e10ededbe14d594bf6ea09db28177a6d7659a095"
+      "sha256": "15c1f6b92d72085d69483f3eda20acf22c730bbe79e6f5bae24c2d675a3ba369"
     },
     {
       "path": "terraforming/runtime-setup.md",

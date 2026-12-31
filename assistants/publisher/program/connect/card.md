@@ -34,7 +34,7 @@ The only supported write is a GitHub CLI issue comment. Permitted reads cover
 repository API routes, the active account, the Git user name and Git trailers.
 
 Before either reading literal terms or checking content, the connector verifies
-the [Toolshed script](../../../../packages/assistant-base/toolshed/payload/skills/publisher/publication-execute/scripts/egress_check.py)
+the [checker](../../../../packages/publisher/payload/skills/publisher/publication-execute/scripts/egress_check.py)
 against SHA-256 `df8ab58b40201b0e4fc73313f2115ab095e2f526fad21b7dab8d8761e4120b86`.
 Only a clear result with a present terms list passes. The connector also checks
 for token and key patterns. Callbacks and questions go to local files and pass

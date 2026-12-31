@@ -10,7 +10,7 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 // The oldest Assistant Base a template works with. Raise it only when a template needs a newer one: every template then needs a release.
-const BASE_RANGE = '^0.5.0';
+const BASE_RANGE = '^0.6.0';
 const SCOPE = '@cadence-garden/', BASE = SCOPE + 'assistant-base', REVISION = /^sha256:[0-9a-f]{64}$/;
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const digest = content => createHash('sha256').update(content).digest('hex');

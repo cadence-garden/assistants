@@ -1,6 +1,6 @@
 'use strict';
 // The Python the package's scripts need: the Publisher's egress check and the publication
-// validators (payload/scripts, toolshed publication-execute). They need Python 3.11 or later
+// validators (payload/scripts here, publication-execute in the package of the Publisher). They need Python 3.11 or later
 // (tomllib) with PyYAML. One resolver for every caller: the Skill text runs each script through
 // `cadence-assistant-base python <script>`, and the Gardener's doctor reports what it finds.
 // Order: CADENCE_PYTHON when set (that interpreter only); else python3, then python (Windows:

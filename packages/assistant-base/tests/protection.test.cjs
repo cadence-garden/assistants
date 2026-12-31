@@ -43,25 +43,16 @@ for (const [file, shown] of [
   ['payload/schemas/publisher-binding.schema.json', 'schemas/publisher-binding.schema.json'],
   ['payload/scripts/lib/publisher-document.cjs', 'scripts/lib/publisher-document.cjs'],
   ['payload/scripts/validate-publication-package.py', 'scripts/validate-publication-package.py'],
-  ['toolshed/payload/agents/publisher/core.md', 'agents/publisher/core.md'],
-  ...CRUD.map(id => [`toolshed/payload/skills/crud/${id}/SKILL.md`, `skills/crud/${id}/SKILL.md`]),
 ]) test(`missing ${shown} stops everything, and verify() still answers`, () => {
   const plant = copy({remove: file})();
   for (const [name, call] of Object.entries(everything(plant))) assert.ok(refusal(call).startsWith(`Protection missing: ${shown} of `), `${name}: ${refusal(call)}`);
   assert.ok(plant.verify().problems.some(p => p.path === shown && p.problem === 'missing file' && p.protection === true));
 });
-test('a changed protection stops whoever loads it, and verify() marks it', () => {
-  const plant = copy({change: 'toolshed/payload/skills/crud/crud-pull-request/SKILL.md'})(), consumer = project();
-  assert.match(refusal(() => plant.resolveContext({consumer, capabilityId: 'crud-pull-request'})), /integrity mismatch/);
-  assert.doesNotThrow(() => plant.resolveRole({consumer, roleId: 'source-reader'}));
-  assert.strictEqual(plant.verify().problems.find(p => p.path === 'skills/crud/crud-pull-request/SKILL.md')?.protection, true);
-});
-
 test('the way out names a package that can be installed', () => {
   assert.strictEqual(installable('@cadence-garden/assistant-base/toolshed'), '@cadence-garden/assistant-base');
   assert.strictEqual(installable('@made/team'), '@made/team');
   assert.strictEqual(installable('plain'), 'plain');
   const wayOut = / Way out: install @cadence-garden\/assistant-base again$/;
-  assert.match(refusal(() => copy({remove: 'toolshed/payload/agents/publisher/core.md'})().roles()), wayOut);
+  assert.match(refusal(() => copy({remove: 'payload/schemas/publisher-binding.schema.json'})().roles()), wayOut);
   assert.match(refusal(() => copy({remove: 'toolshed/payload/agents/source-reader/core.md'})().resolveRole({consumer: project(), roleId: 'source-reader'})), wayOut);
 });

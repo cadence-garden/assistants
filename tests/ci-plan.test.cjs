@@ -37,10 +37,10 @@ test('a changed package runs its own tests, not those of all that depend on it',
   const unit = plan(['packages/assistant-base/units/inbox/index.mjs']);
   assert.deepEqual([unit.jobs, unit.parts, unit.tests], [['windows', 'sets'], ['assistant-base', ...SETS], ['assistant-base']]);
   assert.deepEqual(plan(['packages/developer/package.json']).jobs, ['release-rehearsal']);
-  // The two roles of the Publisher are built from Assistant Base, so both packages change together.
-  const role = plan(['packages/publisher/payload/agents/publisher/core.md', 'packages/publisher/package-manifest.json', 'scripts/build-publisher.cjs']);
-  assert.deepEqual([role.jobs, role.parts, role.tests, role.packages], [['windows'], ['publisher'], ['publisher'], ['publisher']]);
-  assert.deepEqual(plan(['packages/publisher/package.json']).jobs, ['windows', 'release-rehearsal']);
+  // Agentic Scrum loads the roles of the Publisher.
+  const role = plan(['packages/publisher/payload/agents/publisher/core.md', 'packages/publisher/package-manifest.json']);
+  assert.deepEqual([role.jobs, role.parts, role.tests, role.packages], [['windows', 'scrum-linux'], ['publisher'], ['publisher'], ['publisher']]);
+  assert.deepEqual(plan(['packages/publisher/package.json']).jobs, ['windows', 'scrum-linux', 'release-rehearsal']);
   assert.deepEqual(plan(['packages/assistant-base/package.json']).left, ['scrum-windows', 'complete-answers']);
   // A page of a package starts no job, but the tests that may read it run in the job `test`.
   for (const page of ['README.md', 'docs/a.md']) { const {left, parts, tests, packages} = plan(['README.md', 'packages/gardener/' + page]); assert.deepEqual([left, parts, tests, packages], [JOBS, [], ['gardener'], ['gardener']]); }

@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const guard = new URL("../../packages/assistant-base/toolshed/payload/skills/publisher/publication-execute/scripts/egress_check.py", import.meta.url);
+const guard = new URL("../../packages/publisher/payload/skills/publisher/publication-execute/scripts/egress_check.py", import.meta.url);
 const expectedGuard = "df8ab58b40201b0e4fc73313f2115ab095e2f526fad21b7dab8d8761e4120b86";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const files = new Map();

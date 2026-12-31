@@ -17,9 +17,9 @@ test('the pinned Assistant Base is exact and names the callers of its roles', ()
   assert.ok(i < 0 || v[i] > FIRST[i], pin + ' has no callers; ' + FIRST.join('.') + ' is the first version that does');
 });
 
-test('the installed Assistant Base is the pinned one and Publisher alone calls instance-crud', {skip: !dir && process.env.CADENCE_REQUIRE_BASE !== '1' && 'Assistant Base not installed'}, () => {
+test('the installed Assistant Base is the pinned one, and the Publisher is not in it', {skip: !dir && process.env.CADENCE_REQUIRE_BASE !== '1' && 'Assistant Base not installed'}, () => {
   assert.ok(dir, 'Assistant Base is not installed');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version, pin);
-  const role = JSON.parse(fs.readFileSync(path.join(dir, 'toolshed/package-manifest.json'), 'utf8')).roles.find(r => r.id === 'instance-crud');
-  assert.deepStrictEqual(role && role.callers, ['publisher']);
+  const {roles} = JSON.parse(fs.readFileSync(path.join(dir, 'toolshed/package-manifest.json'), 'utf8'));
+  assert.deepStrictEqual(roles.filter(r => ['publisher', 'instance-crud'].includes(r.id)), []);
 });

@@ -7,7 +7,7 @@ test('base and tool roles compose and verify', () => {
   assert.deepStrictEqual(base.roles().map(r => r.id), ['base-assistant']);
   const tools = require('../toolshed');
   assert.strictEqual(tools.verify().valid, true);
-  for (const id of ['publisher', 'source-reader', 'instance-crud']) assert.ok(tools.roles().some(r => r.id === id), id);
+  assert.deepStrictEqual(tools.roles().map(r => r.id).filter(id => id !== 'base-assistant').sort(), ['documentation-maintainer', 'evidence-judge', 'source-reader']);
 });
 test('authoring is not part of the public runtime', () => {
   assert.strictEqual(require('..').agentCreate, undefined);

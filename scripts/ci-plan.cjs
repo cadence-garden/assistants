@@ -14,7 +14,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 
 const JOBS = ['windows', 'sets', 'scrum-linux', 'scrum-windows', 'complete-answers', 'new-project', 'release-rehearsal'];
-const BASE = 'assistant-base', GARDENER = 'gardener', SET_PARTS = 3;
+const BASE = 'assistant-base', GARDENER = 'gardener', PUBLISHER = 'publisher', SET_PARTS = 3;
 // What the Gardener does not load of Assistant Base, seen by recording what its tests read: the commands and units, the
 // handler of the blocks, tests and scripts.
 const OWN_TO_BASE = /^(units|bin|tests|scripts)\/|^lib\/block\//;
@@ -41,6 +41,8 @@ function needs(file, world) {
     if (/^(README|CONTRIBUTING)\.md$|^docs\//.test(inside)) return {...none, tests, packages: [name]};
     if (name === BASE) { jobs.push('sets'); parts.push(...setParts(world.sets)); }
     if (name === GARDENER) jobs.push('scrum-linux', 'scrum-windows', 'complete-answers', 'new-project');
+    // Agentic Scrum loads the two roles of the Publisher, and its composed install goes through them.
+    if (name === PUBLISHER) jobs.push('scrum-linux');
     if (inside === 'package.json') jobs.push('release-rehearsal', ...([BASE, GARDENER].includes(name) ? ['new-project'] : []));
     if (!(name === BASE && OWN_TO_BASE.test(inside))) for (const [who, dep] of world.exact) if (dep === name && world.tested.includes(who)) {
       tests.push(who);
@@ -48,7 +50,7 @@ function needs(file, world) {
     }
     return {jobs: [...(tests.length ? ['windows'] : []), ...jobs], parts: [...tests, ...parts], tests, packages: [name]};
   }
-  if (/^(profession-templates\.json|scripts\/build-publisher\.cjs)$/.test(file)) return none;
+  if (/^profession-templates\.json$/.test(file)) return none;
   if (/^assistants\/publisher\//.test(file)) return {...none, jobs: ['windows'], parts: ['repository']};
   if (/^scripts\/(local-registry|new-project)\.cjs$/.test(file)) return {...none, jobs: ['new-project', 'release-rehearsal']};
   if (/^scripts\/release-rehearsal\.cjs$|^\.github\/workflows\/publish\.yml$/.test(file)) return {...none, jobs: ['release-rehearsal']};

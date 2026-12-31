@@ -1,12 +1,12 @@
 {
-  "developer": {"title": "Developer", "version": "0.2.0", "parent": "base-assistant", "priorRevisions": []},
-  "frontend-dev": {"title": "Frontend Dev", "version": "0.2.0", "parent": "developer", "priorRevisions": []},
-  "backend-dev": {"title": "Backend Dev", "version": "0.2.0", "parent": "developer", "priorRevisions": []},
-  "architect": {"title": "Architect", "role": "architect-profession", "version": "0.2.0", "parent": "developer", "priorRevisions": []},
-  "devops-engineer": {"title": "DevOps Engineer", "version": "0.2.0", "parent": "developer", "priorRevisions": []},
-  "code-reviewer": {"title": "Code Reviewer", "version": "0.2.0", "parent": "developer", "priorRevisions": []},
-  "qa-engineer": {"title": "QA Engineer", "version": "0.2.0", "parent": "base-assistant", "priorRevisions": []},
-  "product-manager": {"title": "Product Manager", "version": "0.2.0", "parent": "base-assistant", "priorRevisions": []},
-  "project-manager": {"title": "Project Manager", "version": "0.2.0", "parent": "base-assistant", "priorRevisions": []},
-  "business-analyst": {"title": "Business Analyst", "version": "0.2.0", "parent": "base-assistant", "priorRevisions": []}
+  "developer": {"title": "Developer", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
+  "frontend-dev": {"title": "Frontend Dev", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
+  "backend-dev": {"title": "Backend Dev", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
+  "architect": {"title": "Architect", "role": "architect-profession", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
+  "devops-engineer": {"title": "DevOps Engineer", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
+  "code-reviewer": {"title": "Code Reviewer", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
+  "qa-engineer": {"title": "QA Engineer", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
+  "product-manager": {"title": "Product Manager", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
+  "project-manager": {"title": "Project Manager", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
+  "business-analyst": {"title": "Business Analyst", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []}
 }

@@ -21,9 +21,10 @@ You need Node.js 22 and Python 3.11 or newer with PyYAML.
 npm install @cadence-garden/assistant-base @cadence-garden/publisher
 ```
 
-**Do you use the Gardener or Agentic Scrum?** Then you do not need this package yet: they bring the same two roles with
-Assistant Base. Do not load both in one process. Assistant Base allows one owner for each role, and stops with
-`Duplicate resource ownership`.
+**Do you use Agentic Scrum?** Then you have this package already: Agentic Scrum brings it. The Gardener alone has no
+Publisher; a process of your own gets it as shown [below](#use-it-in-your-own-process).
+
+**Until Assistant Base 0.5** the two roles were part of Assistant Base. This version needs 0.6 or a later 0.6.
 
 ## A first call
 

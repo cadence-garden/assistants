@@ -6,8 +6,9 @@ Shared runtime for [Cadence](https://github.com/cadence-garden) assistants:
   their context;
 - the **Base Assistant** every Cadence role extends, with the general assistant
   conduct (core instructions and conditional modules);
-- shared tool roles (Publisher, Source Reader, Instance CRUD, Documentation
-  Maintainer, Evidence Judge), exported as `@cadence-garden/assistant-base/toolshed`;
+- shared tool roles (Source Reader, Documentation Maintainer, Evidence Judge), exported as `@cadence-garden/assistant-base/toolshed`;
+- the rules about who may write outside of a project, the form of a request to the Publisher and
+  the program that checks it. The Publisher itself is the package `@cadence-garden/publisher`;
 - the Cadence patterns the Base Assistant cites (from the public Cadence Patterns).
 
 You do not normally install it yourself: Gardener and Agentic Scrum bring it in.

@@ -18,9 +18,12 @@ test('the package is whole beside Assistant Base, and both roles belong to it', 
   assert.deepEqual(pkg.roles().filter(r => r.callers).map(r => [r.id, r.callers]), [['instance-crud', ['publisher']]]);
   assert.deepEqual(pkg.capabilities().filter(c => ROLES.includes(c.actor)).map(c => c.id).sort(), ['crud-comment', 'crud-instance', 'crud-item-field', 'crud-pull-request', 'document-persist', 'publication-draft', 'publication-execute', 'publisher-target-setup']);
 });
-test('it cannot be loaded together with the same roles in Assistant Base', () => {
-  const {createPackage} = require('@cadence-garden/assistant-base/resources');
-  assert.throws(() => createPackage({directory: root, dependencies: [require('@cadence-garden/assistant-base/toolshed')]}), /Duplicate resource ownership/);
+test('Assistant Base has none of these roles and tasks any more, and its tool roles load beside them', () => {
+  const {createPackage} = require('@cadence-garden/assistant-base/resources'), tools = require('@cadence-garden/assistant-base/toolshed');
+  assert.deepEqual([tools.roles().filter(r => ROLES.includes(r.id)), tools.capabilities().filter(c => ROLES.includes(c.actor))], [[], []]);
+  const ids = createPackage({directory: root, dependencies: [tools]}).roles().map(r => r.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(ids.filter(id => id !== 'base-assistant').sort(), ['documentation-maintainer', 'evidence-judge', ...ROLES, 'source-reader'].sort());
 });
 test('every file that a text names is there, in this package or in Assistant Base', () => {
   const payload = path.join(root, 'payload'), places = {'<assistant-base root>': base, '<publisher package root>': root};

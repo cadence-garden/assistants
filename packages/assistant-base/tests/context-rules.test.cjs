@@ -561,7 +561,7 @@ const REAL_CORE = 'agents/base-assistant/core.md';
 
 test('U1 real: every tool role loads shared core, Base Assistant and its own core, in this order', () => {
   const {tools, consumer} = real();
-  same(tools.roles().filter(r => !r.abstract).length, 5);
+  same(tools.roles().filter(r => !r.abstract).length, 3);
   for (const role of tools.roles().filter(r => !r.abstract)) {
     const got = paths(tools.resolveRole({consumer, roleId: role.id}));
     same(got.filter(p => ['instructions/assistant-core.md', REAL_CORE, role.entry].includes(p)), ['instructions/assistant-core.md', REAL_CORE, role.entry], role.id);
@@ -586,11 +586,11 @@ test('U2 real: the tool roles load the Patterns pinned by the Base Assistant', (
   const {layer} = JSON.parse(fs.readFileSync(tools.resource('agents/base-assistant/context-map.json'), 'utf8'));
   const wanted = layer.patterns.flatMap(p => p.resources);
   assert.ok(wanted.length > 0);
-  same(tools.resolveRole({consumer, roleId: 'publisher'}).resources.filter(r => r.layer === 'patterns').map(r => r.path), wanted);
+  same(tools.resolveRole({consumer, roleId: 'source-reader'}).resources.filter(r => r.layer === 'patterns').map(r => r.path), wanted);
 });
-test('C38 real: the Publisher gets the module of its operation and none of another role', () => {
+test('C38 real: a tool role gets the module of its operation and none of another role', () => {
   const {tools, consumer} = real();
-  const got = paths(tools.resolveRole({consumer, roleId: 'publisher', contexts: ['publication-draft', 'compute.resolve']})).filter(p => p.includes('/modules/'));
-  same(got.sort(), ['agents/base-assistant/modules/compute.md', 'agents/base-assistant/modules/startup-and-rollout.md', 'agents/publisher/modules/publication-draft.md']);
-  same(paths(tools.resolveRole({consumer, roleId: 'publisher', contexts: ['source-read']})).filter(p => p.includes('source-reader')), []);
+  const got = paths(tools.resolveRole({consumer, roleId: 'source-reader', contexts: ['source-read', 'compute.resolve']})).filter(p => p.includes('/modules/'));
+  same(got.sort(), ['agents/base-assistant/modules/compute.md', 'agents/base-assistant/modules/startup-and-rollout.md', 'agents/source-reader/modules/source-read.md']);
+  same(paths(tools.resolveRole({consumer, roleId: 'evidence-judge', contexts: ['source-read']})).filter(p => p.includes('source-reader')), []);
 });

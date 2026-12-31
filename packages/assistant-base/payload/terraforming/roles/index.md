@@ -4,8 +4,8 @@ Assistant Base ships no process roles. Each role's project
 prerequisites come from the package that owns it: read that role's delegate
 interface (`agents/<role-id>/interface.md`, "Unresolved runtime bindings") and the
 configuration example its package provides. For example, QA, Designer and Product
-Owner are owned by `@cadence-garden/scrum-base`; Publisher, Researcher and
-Reviewer by `@cadence-garden/assistant-base/toolshed`.
+Owner are owned by `@cadence-garden/scrum-base`, and Publisher by
+`@cadence-garden/publisher`.
 
 Use only the selected role's requirements; do not load every role. Required config
 sections may contain confirmed empty lists; do not invent decisions, people or

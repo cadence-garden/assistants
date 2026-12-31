@@ -9,9 +9,8 @@ and is licensed under Apache-2.0. Contributions are accepted under the same lice
   [own page](packages/assistant-base/CONTRIBUTING.md) explains its inside.
 - `packages/gardener/` is the Gardener. Its
   [own page](packages/gardener/CONTRIBUTING.md) explains its inside.
-- `packages/publisher/` is the Publisher as a package of its own. Its roles and Skills are
-  copied from `packages/assistant-base/toolshed/` by `scripts/build-publisher.cjs`: change them
-  there and run `npm run build`. Its README, `package.json` and tests are written by hand.
+- `packages/publisher/` holds the Publisher: its two roles and their Skills. After a change run
+  `npm run build`; it writes the sums of the files into the manifest.
 - The other folders in `packages/` are the profession templates. They are generated
   from `profession-templates.json` by `scripts/build-professions.cjs`: change the list
   and run `npm run build`, never the files.

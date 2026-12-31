@@ -28,7 +28,7 @@ referenced by each permitted caller. A directory does not make a role user-facin
 Assistant Base ships no process roles: Base Assistant and Author
 only. Process roles and their configuration examples come from the packages that
 own them, for example QA and Product Owner from `@cadence-garden/scrum-base`
-and Publisher from `@cadence-garden/assistant-base/toolshed`.
+and Publisher from `@cadence-garden/publisher`.
 
 **Not here:** abstract role `.md` files, domain subfolders, roster, deployments, or validation scripts.
 
