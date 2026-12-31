@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,needsPerson,askInChat,chatClosed,oldNumber,askedInChat} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,needsPerson,askInChat,chatClosed,oldNumber,askedInChat} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 import {differing,otherContent,sameContent} from './known-key.mjs';
 
@@ -112,10 +112,11 @@ function resultDiffering(record,saved,{d,byCriterion,ci,reviews,questionCard:ask
 
 // How a new check of a revision that was checked already can be saved.
 function checkWay(record,tracked,saved){
- if(tracked.closed&&tracked.disposition?.decision!=='accepted')return 'The first check stays, and the task was cancelled.';
- const steps=[tracked.closed&&'open the task again with request-revision',saved.questionCard&&!saved.resumed&&`answer the open question of this check with accept-answer (revision ${saved.revision})`,
-  record.history.some(h=>h.event==='result-ready'&&h.revision)&&'record the result under a new revision, with a result-ready event that has a new event ID','send the check with the new revision'].filter(Boolean);
- return `The first check stays. To save another one: ${steps.join('; then ')}.`;
+ if(tracked.state==='cancelled')return 'The first check stays, and the task was cancelled.';
+ const steps=[tracked.closed&&'open the task again with request-revision',openFirst(record,tracked),saved.questionCard&&!saved.resumed&&`answer the open question of this check with accept-answer (revision ${saved.revision})`,
+  record.history.some(h=>h.event==='result-ready'&&h.revision)&&'record the result under a new revision, with a result-ready event that has a new event ID',
+  'send the check with the new revision'].filter(Boolean);
+ return `The first check stays. To save another one: ${steps.join('; then ')}. If only CI has ended on the same commit, the link to its run can be the new revision.`;
 }
 
 export function verifyResult({project,requestId,delivery,checks,ci,reviews=[],escalation,questionCard,sourceIssue,now=new Date()}){

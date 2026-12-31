@@ -387,17 +387,24 @@ export function assignmentState(record){
 }
 
 const ASK_ANEW='The first question stays. If this one takes its place and the first has no answer yet, close that with assignment-close. Then send this one under a new event ID; a question card needs a new request_id and dedup_key too.';
-// How an event that repeats a known ID with other content can still be saved without harm to the task.
-function eventWay(event,state,record){
- const open=state.openQuestion&&!cardClosed(record.history.find(h=>h.id===state.openQuestion.eventId)?.questionCard);
- if(state.closed)return state.disposition?.decision==='accepted'?'The first one stays, and the task is closed. Only if its result has to change, open it again with request-revision.':'The first one stays, and the task was cancelled.';
+// The step for every question of the task that still waits, also one that a later event hid and one of a task
+// that is opened again; null if none waits. A yellow answer that the person only sees keeps nobody waiting.
+export function openFirst(record,state=assignmentState(record)){
+ const steps=record.history.filter(h=>h.event==='blocked'&&(h.questionCard?!h.answeredV1&&!cardClosed(h.questionCard)&&!(h.questionCard.answer&&h.questionCard.human_escalation?.level==='yellow'):state.openQuestion?.eventId===h.id))
+  .map(h=>!h.questionCard?`answer ${h.id} with assignment-answer`:h.linkedTo?`answer ${h.linkedTo.eventId} of ${h.linkedTo.requestId}, to which ${h.id} is linked, or close ${h.id} with assignment-close`:`answer question ${h.id} or close it with assignment-close`);
+ return steps.length?steps.join('; '):null;
+}
+// How an event that repeats a known ID or revision with other content can still be saved without harm to the task.
+function eventWay(event,state,record,prior){
+ if(state.state==='cancelled')return 'The first one stays, and the task was cancelled.';
+ if(state.closed)return 'The first one stays, and the task is closed. Only if its result has to change, open it again with request-revision.';
  if(event==='queued')return 'The first one stays. The queue confirmation is the queued event already.';
  if(event==='cancelled')return 'The first one stays. Only if the task is really cancelled, send this under a new event ID: that ends the task.';
- if(event==='blocked')return ASK_ANEW;
- if(event==='result-ready')return 'The first one stays. Send a new result under a new event ID, with its own revision.';
- if(open)return `The first one stays. Question ${state.openQuestion.eventId} is still open: answer it or close it with assignment-close first. Only then send news of the work under a new event ID, because started would hide the question.`;
- if(state.state==='result-ready')return 'The first one stays. The task has a result already, and a new started event would set it back to work. Send it under a new event ID only if the work really began again.';
- return 'The first one stays. Send new content under a new event ID.';
+ if(event==='blocked')return prior?.event==='blocked'&&!prior.questionCard?'The first one stays. Send this one under a new event ID; it then takes the place of the first.':ASK_ANEW;
+ const open=openFirst(record,state),first=open?`The first one stays. A question is still open, and a new event would hide it. So first ${open}. Only then send`:'The first one stays. Send';
+ if(event==='result-ready')return `${first} a new result under a new event ID, with its own revision. If only CI has ended on the same commit, name the link to its run as the revision: the commit itself is used already.`;
+ if(!open&&state.state==='result-ready')return 'The first one stays. The task has a result already, and a new started event would set it back to work. Send it under a new event ID only if the work really began again.';
+ return `${first} new content under a new event ID.`;
 }
 
 // Apply one observed event. It applies only with evidence and the matching request
@@ -421,11 +428,11 @@ export function recordEvent({project,requestId,event}){
   if((pinned||prior.event==='result-ready'&&prior.revision!==undefined)&&
      (e.event!==prior.event||e.revision!==prior.revision||e.evidence!==prior.evidence||
       (e.owner!==undefined&&e.owner!==prior.owner)))
-   return {ok:false,status:'event-conflict',eventId:e.id,changed:false,writes:[]};
+   return {ok:false,status:'event-conflict',eventId:e.id,detail:eventWay(e.event,assignmentState(record),record,prior),changed:false,writes:[]};
   const asked=e.questionCard!==undefined?cardDiffering(prior.questionCard,e.questionCard):[...differing(prior,e,['question']),...(text(e.question)?differing(prior.questionCard,e,['sources_checked']):[])];
   // Only a question keeps who sent it and over which hop. Another event drops both, so they say nothing here.
   const state=assignmentState(record),fields=['event','evidence','owner',...['sender','hop'].filter(k=>prior[k]!==undefined)];
-  const other=otherContent(`Event ${e.id}`,[...differing(prior,e,fields),...asked],eventWay(e.event,state,record),{eventId:e.id,state});
+  const other=otherContent(`Event ${e.id}`,[...differing(prior,e,fields),...asked],eventWay(e.event,state,record,prior),{eventId:e.id,state});
   if(other)return other;
   return {ok:true,status:'duplicate-ignored',eventId:e.id,changed:false,state:assignmentState(record),writes:[]};
  }
@@ -441,7 +448,7 @@ export function recordEvent({project,requestId,event}){
   const seen=record.history.findLast(h=>h.event==='result-ready'&&h.revision===e.revision);
   if(seen){
    if(before.resultReady?.revision!==e.revision||seen.owner!==(e.owner??before.owner)||seen.evidence!==e.evidence)
-    return {ok:false,status:'event-conflict',eventId:e.id,changed:false,writes:[]};
+    return {ok:false,status:'event-conflict',eventId:e.id,detail:eventWay(e.event,before,record),changed:false,writes:[]};
    return {ok:true,status:'duplicate-ignored',eventId:e.id,changed:false,state:before,writes:[]};
   }
  }
@@ -927,7 +934,7 @@ export function escalateToHuman({project,requestId,question,bindings,level:wante
  if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card))){
   const he=card.human_escalation,back=receipt?.readback;
   const differs=[...differing(he,{level:wanted,item},['level','item']),...(receipt&&(receipt.publisher_receipt!==he.publisher_receipt||differing(he,{item:back?.item,mark:back?.mark},['item','mark']).length)?['receipt']:[]),...(text(words)&&words!==card.asked_in_chat?.words?['askedInChat']:[])];
-  return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close. Then send it with a new event ID and a new request_id on its card, and record the asking of that one.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
+  return otherContent(`The asking of ${card.request_id}`,differs,'The first one stays. To ask anew, close the question with assignment-close. Then send it with a new event ID, and with a new request_id and dedup_key on its card, and record the asking of that one.',{request_id:card.request_id,human_escalation:he})??{ok:true,status:'already-escalated',human_escalation:he,changed:false,writes:[]};
  }
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
  if(level==='red'&&card.red_reason&&statedWay(root).wrong)return {ok:false,status:'refused',request_id:card.request_id,detail:statedWay(root).wrong,changed:false,writes:[]};

@@ -42,7 +42,8 @@ only after it occurred, with `npm run gardener -- assignment-event --spec <event
   `revision` (see Relay).
 - A repeated event ID with the same content is `duplicate-ignored`. With other content it is
   refused, saves nothing and names what `differs`; `detail` says whether and how the new content can be saved.
-  A new event ID is not always right: a new `started` hides an open question. The same rule
+  A new event ID is not always right: a new `started` or `result-ready` hides an open
+  question, so answer that or close it first. The same rule
   holds for a confirmation, a card's `request_id`, a breach, a receipt and a close. A `result-ready` event that repeats an ID or
   revision with other content, or brings back an older revision, is `event-conflict`:
   keep the recorded result. If the receiver has a new one, record it under a new event ID

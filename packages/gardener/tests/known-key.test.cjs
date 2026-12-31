@@ -141,7 +141,7 @@ test('the advice for an event: the question stays in sight and the new content i
  const g=await garden(t),started=(id,evidence)=>g.spec('assignment-event',{requestId:'page',event:{id,event:'started',requestId:'page',evidence,at:at(1)}});
  fine(started('s1','message 2'),'applied');refused(started('s1','message 5'),/Send new content under a new event ID/);fine(started('s2','message 5'),'applied');
  fine(g.event(),'applied');
- refused(started('s1','message 6'),/Question q is still open: answer it or close it with assignment-close first/);assert.equal(running(g).openQuestion.eventId,'q');
+ refused(started('s1','message 6'),/question is still open.*first answer question q or close it with assignment-close/);assert.equal(running(g).openQuestion.eventId,'q');
  // Another question: close the first, then a new event ID.
  refused(g.event({question:'May it wait?'}),/close that with assignment-close. Then send this one under a new event ID/);
  const close=(question,more={})=>g.spec('assignment-close',{requestId:'page',question,state:'closed-unanswered',reason:'another takes its place',at:at(3),...more});
@@ -166,9 +166,9 @@ test('the advice for an asking: after the close, a new event ID and request_id a
  const g=await garden(t),bindings={attention_mark:{red:'please',clear:'none'}};
  const put=(question,receipt)=>g.spec('assignment-escalate',{requestId:'page',question,at:at(3),item:'item-1',bindings,receipt:{publisher_receipt:receipt,readback:{item:'item-1',mark:'please'}}});
  fine(g.carded('c',g.card({red_reason:'external'})),'applied');fine(put('c','R1'),'escalated-to-human');
- refused(put('c','R2'),/close the question with assignment-close. Then send it with a new event ID and a new request_id/);
+ refused(put('c','R2'),/close the question with assignment-close. Then send it with a new event ID, and with a new request_id and dedup_key/);
  fine(g.spec('assignment-close',{requestId:'page',question:'c',state:'closed-unanswered',reason:'asked anew',at:at(4)}),'card-closed');
- fine(g.carded('d',g.card({red_reason:'external',request_id:'page/d'})),'applied');
+ fine(g.carded('d',g.card({red_reason:'external',request_id:'page/d',dedup_key:'anew'})),'applied');
  assert.equal(fine(put('d','R2'),'escalated-to-human').j.human_escalation?.publisher_receipt??g.api.getQuestionCard({project:g.root,request_id:'page/d'}).card.human_escalation.publisher_receipt,'R2');
  assert.equal(running(g).openQuestion.eventId,'d');
 });
@@ -194,4 +194,37 @@ test('an event other than a question, sent twice with its sender and hop, is a r
  const g=await garden(t),send=()=>g.spec('assignment-event',{requestId:'page',event:{id:'s',event:'started',requestId:'page',evidence:'message 2',at:at(1),sender:'Writer',hop:'up',owner:'Writer'}});
  fine(send(),'applied');g.rule(send,'duplicate-ignored',[]);
  const ask=more=>g.event({sender:'Writer',hop:'up',...more});fine(ask(),'applied');g.rule(ask,'duplicate-ignored',[['sender',()=>ask({sender:'Editor'})]]);
+});
+
+test('the advice for a result or a check while a question waits: the question comes first and never gets lost',{skip:needBase},async t=>{
+ const RUN='https://ci.invalid/runs/7',fresh=async()=>{
+  const g=await garden(t),ready=(id,revision,evidence='commit 1')=>g.spec('assignment-event',{requestId:'page',event:{id,event:'result-ready',requestId:'page',evidence,at:at(2),revision}});
+  const check=(revision,ci,status='pass')=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision},checks:[{criterion:'All prices',status,evidence:'file'}],ci});
+  const answer=()=>g.spec('assignment-answer',{requestId:'page',question:'q',at:at(4),answer:'Yes.',answeredBy:'Gardener'});
+  return {...g,ready,check,answer};
+ };
+ const g=await fresh();fine(g.ready('r1','c1'),'applied');fine(g.check('c1','pending','fail'),'rework');fine(g.event(),'applied');
+ const first=/first answer question q or close it with assignment-close\. Only then/;
+ refused(g.check('c1','green'),/To save another one: answer question q or close it with assignment-close; then record the result/);
+ refused(g.ready('r1','c1','commit 1, CI green'),first);refused(g.ready('r2','c1','commit 1, CI green'),first);
+ assert.equal(running(g).openQuestion.eventId,'q');
+ fine(g.answer(),'answer-relayed');
+ const {detail}=refused(g.ready('r2','c1','commit 1, CI green'),/the link to its run as the revision/).j;assert.doesNotMatch(detail,/question/);
+ fine(g.ready('r2',RUN,'commit 1, CI green'),'applied');fine(g.check(RUN,'green'),'accepted');
+ // A question that was hidden before is named too, and also when the task has to be opened again.
+ const h=await fresh();fine(h.event(),'applied');fine(h.ready('r1','c1'),'applied');fine(h.check('c1','pending'),'accepted');
+ refused(h.check('c1','green'),/request-revision; then answer question q or close it with assignment-close; then record/);
+});
+
+test('the advice for a task that was cancelled or is blocked without a question',{skip:needBase},async t=>{
+ const g=await garden(t),send=(id,event,evidence)=>g.spec('assignment-event',{requestId:'page',event:{id,event,requestId:'page',evidence,at:at(3)}});
+ fine(send('s','started','message 2'),'applied');fine(send('b','blocked','message 3'),'applied');
+ assert.doesNotMatch(refused(send('s','started','message 4'),/first answer b with assignment-answer\. Only then/).j.detail,/assignment-close/);
+ assert.doesNotMatch(refused(g.event({id:'b'}),/takes the place of the first/).j.detail,/assignment-close/);
+ fine(g.event({id:'b2'}),'applied');assert.equal(running(g).openQuestion.eventId,'b2');
+ fine(g.spec('assignment-answer',{requestId:'page',question:'b2',at:at(4),answer:'Yes.',answeredBy:'Gardener'}),'answer-relayed');
+ const check=ci=>g.spec('accept-result',{requestId:'page',delivery:{requestId:'page',owner:'Writer',revision:'r1'},checks:[{criterion:'All prices',status:'pass',evidence:'file'}],ci});
+ fine(check('pending'),'accepted');fine(g.spec('request-revision',{requestId:'page',reason:'a gap',requestedBy:'Gardener',at:at(5)}),'revision-requested');
+ fine(send('end','cancelled','message 9'),'applied');
+ for(const r of [check('green'),send('s','started','message 10')])assert.doesNotMatch(refused(r,/the task was cancelled/).j.detail,/request-revision/);
 });
