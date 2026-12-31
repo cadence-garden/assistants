@@ -238,6 +238,13 @@ test('a rule of the project for the role comes with its text, and doctor knows t
 const LIMITED = {name: '@example/kettle', roles: ['kettle', {id: 'spout', callers: ['kettle']}]};
 const ticket = async (recipient, more = {}) => ({requestId: 'cups-1', correlationId: 'cups-1', caller: 'gardener', recipient, outcome: 'Count the cups', criteria: ['All cups'], scope: 'docs/', authority: 'Read only', returnRoute: 'chat/lead', parentAddress: 'chat/lead', chainOfCommand: (await import(pathToFileURL(path.join(repo, 'lib/assignment.mjs')))).CHAIN_OF_COMMAND, ...more});
 
+test('roles names the callers of a role in place of a start command that would be refused', {skip}, t => {
+  const g = garden(t, [LIMITED]), [kettle, spout] = works(g.run('roles')).installed_assistants;
+  assert.deepEqual([kettle.id, kettle.callers], ['kettle', undefined]);
+  works(g.line(kettle.start.replace(/ --operation <operation>$/, '')));
+  assert.deepEqual(spout, {id: 'spout', package: '@example/kettle', version: '1.2.0', callers: ['kettle']});
+});
+
 test('a role that names its callers is refused to everyone else, in the words used for a role of the process package', {skip}, t => {
   const g = garden(t, [LIMITED], {process: true});
   const plain = j => JSON.parse(JSON.stringify(j).replaceAll('stamper', 'spout').replaceAll('writer', 'kettle'));
@@ -408,6 +415,43 @@ test('a changed file takes away every role of its package, also a file that the 
   fs.appendFileSync(path.join(g.dir('@example/odd-one'), 'payload/agents/odd-one/interface.md'), 'One more rule.\n');
   assert.deepEqual(shown(works(g.run('roles'))), ['tester']);
   for (const id of ['odd-one', 'even-one']) assert.match(refused(g.run('brief', id)).error, /agents\/odd-one\/interface\.md/);
+});
+
+// Named by `roles` and by `doctor` with the same fact, and nothing else stops.
+function namedOnly(g, reason, others = ['tester']) {
+  const j = works(g.run('roles'));
+  assert.deepEqual(shown(j), others);
+  assert.ok(!j.roles.includes('odd-one'));
+  for (const from of [j, {not_used: g.run('doctor').j.warnings}]) assert.match(reasonFor(from, '@example/odd-one'), reason);
+  refused(g.run('brief', 'odd-one'));
+  for (const id of ['tester', 'interpreter']) works(g.run('brief', id));
+  holdsRole(joined(g.follow(g.run('role', 'tester'))), 'tester');
+  works(g.run('conduct')); works(g.run('route', 'count the teacups'));
+}
+for (const file of ['package.json', 'package-manifest.json']) for (const withProcess of [false, true]) test(`a named package whose ${file} is no JSON is named with that file, and everything else goes on (${withProcess ? 'with' : 'without'} a process package)`, {skip}, t => {
+  const g = garden(t, [ODD, TESTER], {process: withProcess});
+  fs.writeFileSync(path.join(g.dir('@example/odd-one'), file), '{"name": "@example/odd-one", ');
+  namedOnly(g, file === 'package.json' ? /\bpackage\.json/ : /package-manifest\.json/);
+  assert.ok(!g.loaded().includes('@example/odd-one'), 'its code did not run');
+});
+
+test('a package that package.json does not name is not named either when its files are no JSON', {skip}, t => {
+  const g = garden(t, [{...ODD, field: null}, TESTER]);
+  for (const file of ['package.json', 'package-manifest.json']) fs.writeFileSync(path.join(g.dir('@example/odd-one'), file), '{');
+  for (const command of ['roles', 'doctor']) assert.ok(!JSON.stringify(g.run(command).j).includes('odd-one'), command);
+});
+
+for (const thrown of ['null', 'undefined', "'no kettle'"]) test(`a package whose code throws ${thrown} is named, and nothing else stops`, {skip}, t => {
+  namedOnly(garden(t, [{...ODD, index: `throw ${thrown};\n`}, TESTER]), new RegExp('does not load.*' + thrown.replaceAll("'", '')));
+});
+
+for (const [what, main] of [['main leads', '../../../outside/index.cjs'], ['main stands in a linked folder that leads', 'code/index.cjs']]) test(`a package whose ${what} out of its folder is named, and that code does not run`, {skip}, t => {
+  const g = garden(t, [{...ODD, meta: {main, exports: undefined}}, TESTER]), own = g.dir('@example/odd-one');
+  // It would offer the sound package, so only its place can be the reason.
+  g.put('outside/index.cjs', `if (process.env.LOADED_LOG) require('node:fs').appendFileSync(process.env.LOADED_LOG, 'outside\\n');\nmodule.exports = require('${BASE}/resources').createPackage({directory: ${JSON.stringify(own)}, dependencies: [require('${BASE}')]});\n`);
+  if (main.startsWith('code')) fs.symlinkSync(path.join(g.root, 'outside'), path.join(own, 'code'), 'junction');
+  namedOnly(g, /outside/);
+  assert.ok(!g.loaded().includes('outside'), 'the code outside did not run');
 });
 
 test('two packages with the same role: none is used, both are named, and the others work', {skip}, t => {

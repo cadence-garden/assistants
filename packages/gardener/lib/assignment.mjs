@@ -617,9 +617,9 @@ export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field
   const refuse=detail=>({ok:false,status:'refused',reason:'red-item-needs-human-escalation',detail:detail+other,...ids,changed:false,writes:[]});
   const asked=askingOf(red),receipt=wentToPerson(red);
   if(other&&below&&!asked)return refuse(`This answer would reach a linked card that asks the person something else (${red.red_reason}). Close ${ids.request_id} with assignment-close, then send both questions up, each on its own.`);
+  if(below&&!asked)return refuse('Only the top Gardener asks the person. Send the question up to your caller Gardener: the same event, with the word on its card (relay, where this reply has it). The answer comes down with the card.');
   const {wrong:faulty}=statedWay(root);if(faulty)return refuse(faulty);
   if(!receipt&&!chatOpen(root))return refuse(`It is answered only with the top Gardener's human_escalation and its Publisher receipt. ${chatClosed(root)}`.trim());
-  if(below&&!asked)return refuse('Only the top Gardener asks the person. Send the question up to your caller Gardener: the same event, with the word on its card (relay, where this reply has it). The answer comes down with the card.');
   if(!given)return refuse(receipt?`Send the person's words as ${field}; this short form never answers it.`:`Put it to the person in the chat, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
   if(!asked)return refuse(`Ask the person in the chat, then record the words with ${by} (askedInChat, at), then send the answer.`);
   const wrong=personAnswerGaps(given,asked);
@@ -703,11 +703,13 @@ export function relayAnswer(given){
 function withSavedWord(done,saved){
  // The word is saved first, whatever becomes of the rest: then the reply says so.
  if(!saved.writes.length||done.ok&&done.writes?.length)return done;
- return {...done,changed:true,detail:[done.detail,'The mark is saved.'].filter(Boolean).join(' '),writes:[...new Set([...saved.writes,...(done.writes??[])])]};
+ return {...done,changed:true,detail:[done.detail?.replace('Nothing was saved.','The answer was not saved.'),'The mark is saved.'].filter(Boolean).join(' '),writes:[...new Set([...saved.writes,...(done.writes??[])])]};
 }
 // A card from above with the same ID answers this question only if it asks the same.
 const otherAsk=(card,incoming,ids)=>otherContent(`Question ${card.request_id}`,incoming?.request_id===card.request_id?askDiffers(card,incoming).map(k=>'questionCard.'+k):[],'The card from above asks something else under this ID, so its answer is not for this question. Ask your caller Gardener for the answer to this one.',{...ids,request_id:card.request_id});
-export {otherAsk};
+// A word that is none of the nine says nothing that could be saved, on the way down as on the way up.
+const unknownWord=(incoming,ids)=>incoming?.red_reason!==undefined&&incoming?.red_reason!==null&&!isWord(incoming.red_reason)?{ok:false,status:'returned-unexecuted',missing:['red_reason'],...ids,request_id:incoming.request_id,detail:TEXT_A,changed:false,writes:[]}:null;
+export {otherAsk,unknownWord};
 function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,questionCard,note,adopted,red_reason:redReason,other_matter:otherMatter},saved){
  const root=projectRoot(project),incoming=questionCard&&typeof questionCard==='object'?questionCard:null;
  let given=cardAnswer??incoming?.answer;
@@ -723,6 +725,7 @@ function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,que
   const skipped=new Set(),own=entry?.questionCard,reason=incoming?.red_reason;
   ledger(root,skipped);
   const foreign=own&&otherAsk(own,incoming,{requestId});if(foreign)return foreign;
+  const unclear=own&&unknownWord(incoming,{requestId});if(unclear)return unclear;
   if(own&&reason&&!wordOn(own)){takeWord(own,incoming,record);saved.writes=[saveAssignment(root,record)];}
   // Everybody who asked the same and still waits gets the short answer too.
   // One copy of each task: several of its questions can be linked.
@@ -762,6 +765,7 @@ function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,que
  if(incoming&&incoming.request_id!==card.request_id)return {ok:false,status:'request-id-mismatch',expected:card.request_id,received:incoming.request_id,writes:[]};
  if(incoming&&incoming.correlation_id!==card.correlation_id)return {ok:false,status:'correlation-id-mismatch',expected:card.correlation_id,received:incoming.correlation_id,writes:[]};
  const foreign=otherAsk(card,incoming,{requestId});if(foreign)return foreign;
+ const unclear=unknownWord(incoming,{requestId});if(unclear)return unclear;
  const skipped=new Set();ledger(root,skipped);
  if(incoming?.red_reason&&!wordOn(card)){takeWord(card,incoming,record);saved.writes=[saveAssignment(root,record)];}
  const linkedNow=marksOf(root,[record]);

@@ -8,16 +8,20 @@ import {ownRoleIds} from './role.mjs';
 
 const BASE_ROLE='base-assistant';
 const json=file=>{try{const value=JSON.parse(fs.readFileSync(file,'utf8'));return value&&typeof value==='object'?value:null;}catch{return null;}};
+const broken=file=>fs.existsSync(file)&&json(file)===null;
+const outside=(folder,file)=>{const to=path.relative(folder,file);return to.startsWith('..')||path.isAbsolute(to);};
 
 // Read as data only: a package that does not count is never loaded.
 function candidates(root,plant){
  const project=json(path.join(root,'package.json')),named=[...new Set([...Object.keys(project?.dependencies??{}),...Object.keys(project?.devDependencies??{})])];
  let realRoot;try{realRoot=fs.realpathSync(root);}catch{return [];}
+ const unread=(name,folder,file)=>[{name,folder,ids:[],unread:file}];
  return named.filter(name=>NAME.test(name)&&![GARDENER,ASSISTANT_BASE_PLANT,plant,project.name].includes(name)).sort().flatMap(name=>{
   const folder=path.join(root,'node_modules',...name.split('/')),pkg=json(path.join(folder,'package.json'));
+  if(broken(path.join(folder,'package.json')))return unread(name,folder,'package.json');
   if(pkg?.name!==name||(pkg.peerDependencies?.[ASSISTANT_BASE_PLANT]??pkg.dependencies?.[ASSISTANT_BASE_PLANT])===undefined)return [];
-  const within=path.relative(realRoot,fs.realpathSync(folder));
-  if(within.startsWith('..')||path.isAbsolute(within))return [];
+  if(outside(realRoot,fs.realpathSync(folder)))return [];
+  if(broken(path.join(folder,'package-manifest.json')))return unread(name,folder,'package-manifest.json');
   const roles=json(path.join(folder,'package-manifest.json'))?.roles,ids=Array.isArray(roles)?roles.map(r=>r?.id).filter(id=>typeof id==='string'):[];
   return ids.length?[{name,version:pkg.version,folder,ids}]:[];
  });
@@ -31,7 +35,7 @@ export function installedAssistants(root,only=null){
  let mode;try{mode=projectMode(root);}catch{return none;} // the command that needs the process package names the fault
  const found=candidates(root,mode.plant);if(!found.length)return none;
  // One look for each state of the packages: loading a role checks the files of its package again.
- const state=JSON.stringify([mode.plant,found.map(p=>[p.folder,p.version,fs.statSync(path.join(p.folder,'package-manifest.json')).mtimeMs])]),key=JSON.stringify([root,only]),before=looked.get(key);
+ const state=JSON.stringify([mode.plant,found.map(p=>[p.folder,p.version,p.unread??fs.statSync(path.join(p.folder,'package-manifest.json')).mtimeMs])]),key=JSON.stringify([root,only]),before=looked.get(key);
  if(before?.state===state)return before.result;
  const result=look(root,mode,found,only);looked.set(key,{state,result});
  return result;
@@ -41,7 +45,7 @@ function look(root,mode,found,only){
  // What the process package brings itself is no second assistant.
  const others=found.map(p=>({...p,ids:p.ids.filter(id=>!process.some(r=>r.id===id&&r.owner===p.name))})).filter(p=>p.ids.length);
  const taken=new Map([...process.flatMap(r=>[r.id,...(r.aliases??[])]).map(id=>[id,'the process package']),[BASE_ROLE,'Assistant Base'],...ownRoleIds().map(id=>[id,'the Gardener'])]);
- const assistants=[],refused=[],consumer=layerRoot(root,mode,{required:false})??root;
+ const assistants=[],refused=found.filter(p=>p.unread).map(p=>({package:p.name,ids:[],message:`The package ${p.name} is not used: its ${p.unread} cannot be read. Install it again.`})),consumer=layerRoot(root,mode,{required:false})??root;
  for(const {name,version,folder,ids} of others){
   const free=ids.filter(id=>{
    const by=taken.get(id)??others.find(o=>o.name!==name&&o.ids.includes(id))?.name;
@@ -53,16 +57,18 @@ function look(root,mode,found,only){
   const fail=(reason,roles=free)=>refused.push({package:name,ids:roles,message:`The installed assistant ${name} is not used (${roles.join(', ')}): ${reason}`});
   let plant,roles;
   try{
-   plant=createRequire(path.join(folder,'package.json'))(folder);
+   const load=createRequire(path.join(folder,'package.json')),real=fs.realpathSync(folder);
+   if(outside(real,fs.realpathSync(load.resolve(folder))))throw Error('its main file lies outside the package');
+   plant=load(folder);
    const integrity=plant.verify();
    if(!integrity.valid){fail(`its files are not those of the package${integrity.problems?.length?` (${integrity.problems.map(p=>typeof p==='string'?p:p.path??JSON.stringify(p)).slice(0,3).join(', ')})`:''}. Install it again.`);continue;}
    roles=plant.roles();
-  }catch(error){fail(`it does not load: ${error.message}`);continue;}
+  }catch(error){fail(`it does not load: ${error?.message??String(error)}`);continue;}
   for(const id of free)try{
    const role=roles.find(r=>r.id===id);if(!role)throw Error('the package does not offer this role');
    plant.resolveRole({consumer,roleId:id,profile:'contextual'});
    assistants.push({id,package:name,version,role,plant});
-  }catch(error){fail(error.message,[id]);}
+  }catch(error){fail(error?.message??String(error),[id]);}
  }
  return {assistants:assistants.sort((a,b)=>a.id<b.id?-1:1),refused};
 }

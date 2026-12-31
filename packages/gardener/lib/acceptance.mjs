@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,askInChat,chatClosed,oldNumber,askedInChat,askedByReceipt,marksOf,answerGate,similarTo,freedBy,otherThanAbove,otherAsk} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,openFirst,askInChat,chatClosed,oldNumber,askedInChat,askedByReceipt,marksOf,answerGate,similarTo,freedBy,otherThanAbove,otherAsk,unknownWord} from './assignment.mjs';
 import {RED_REASONS,isWord,wordOn,markFromMatter,giveWord,TEXT_A} from './mark.mjs';
 export {RED_REASONS};
 import {reworkProgress} from './delegation-unit.mjs';
@@ -257,6 +257,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const record=readAssignment(root,requestId),d=record?.dispositions?.findLast(x=>x.revision===revision&&x.questionCard&&(!cardId||x.questionCard.request_id===cardId));
  if(!d)return {ok:false,status:'unknown-question',requestId,revision,writes:[]};
  const foreign=otherAsk(d.questionCard,incoming,{requestId,resume:null});if(foreign)return foreign;
+ const unclear=unknownWord(incoming,{requestId,resume:null});if(unclear)return unclear;
  const card=d.questionCard,state=assignmentState(record),marks=marksOf(root,[record]),node=marks.nodeOf(d);
  if(d.cardOutcome==='closed-unanswered')return {ok:false,status:'closed-unanswered',request_id:card.request_id,resume:null,writes:[]};
  if(state.state==='cancelled'&&!card.answer){

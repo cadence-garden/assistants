@@ -129,6 +129,24 @@ for(const [field,change] of Object.entries(DIFFERENT))for(const red of [null,'re
  });
 }
 
+// A word that is none of the nine says nothing: neither the word nor the answer beside it is taken.
+const noWord=(g,call)=>{const r=keepsAll(g,call);assert.deepEqual([r.status,r.missing],['returned-unexecuted',['red_reason']],short(r));};
+for(const word of ['soon',''])for(const red of [null,'release']){
+ const name=`from above comes a card with ${JSON.stringify(word)} as red_reason, the question here ${red?'marked':'without a mark'}`;
+ for(const form of ['short','full'])it(`caught: ${name}: assignment-answer, ${form}, saves nothing`,async t=>{
+  const g=await garden(t,{above:'all'});g.asked('a','q',{red});const card={...g.cardOf('a','q'),red_reason:word},answer=ownWords({decided_by:'Top Gardener'});
+  noWord(g,()=>form==='short'?g.short('a','q',{questionCard:card}):g.down('a','q',{...card,answer}));
+  assert.deepEqual([g.cardOf('a','q').red_reason,g.open('a','q')],[red,true],'neither marked nor answered');
+  if(!red)assert.equal(g.down('a','q',{...card,red_reason:null,answer}).status,'answer-relayed','without that word it is taken');
+ });
+ it(`caught: ${name}: accept-answer saves nothing`,async t=>{
+  const g=await garden(t,{above:'all'});assert.equal(g.check('a',{red_reason:red}).status,'blocked-decision','set-up: the check asks');const answer=ownWords({decided_by:'Top Gardener'}),card={...g.checkCard('a'),red_reason:word,answer};
+  noWord(g,()=>g.accept('a',{questionCard:card,answer}));
+  assert.deepEqual([g.checkCard('a').red_reason,g.checkCard('a').answer??undefined],[red,undefined],'neither marked nor answered');
+  if(!red)assert.equal(g.accept('a',{questionCard:{...card,red_reason:null},answer}).status,'resumed','without that word it is taken');
+ });
+}
+
 // ---- a word comes later ----
 
 const wordAdded=r=>{assert.deepEqual([r.ok,r.status],[true,'word-added'],short(r));return r;};
@@ -160,6 +178,18 @@ for(const [name,beside,red] of [['a word beside a card with null','money',null],
 it('pass: the same word twice, or only the one on the card',async t=>{
  for(const [beside,red] of [[{red_reason:'money'},'money'],[{red_reason:null},null],[{},'money'],[{},null]]){const g=await garden(t);assert.equal(g.asked('a','q',{red},beside).status,'applied');assert.equal(g.cardOf('a','q').red_reason,red);}
 });
+it('where only the mark was saved, no reply says that nothing was saved',async t=>{
+ const onlyMark=(g,r)=>{assert.equal(r.ok,false,short(r));assert.deepEqual([g.cardOf('a','q').red_reason,g.open('a','q')],['release',true],'the mark is saved and the answer is not');says(r,/mark is saved/i);assert.doesNotMatch(JSON.stringify(r),/nothing was saved/i,short(r));assert.equal(r.changed,true);assert.ok(r.writes.length);};
+ // The person's answer comes down with the word, and beside it stand other words.
+ for(const beside of [{cardAnswer:words({text:'No, never.'})},{answer:'No, never.',answeredBy:'the person'}]){
+  const g=await garden(t,{above:'all'});g.asked('a','q',{red:null});const at=now(),questionCard={...g.cardOf('a','q'),red_reason:'release',asked_in_chat:{words:'May it go out?',at},answer:words()};
+  onlyMark(g,attempt(()=>g.api.relayAnswer({project:g.project,requestId:'a',question:'q',at:now(),questionCard,...beside})));
+ }
+ for(const above of [undefined,'all'])for(const form of ['short','full']){
+  const g=await garden(t,above?{above}:{});g.asked('a','q',{red:null});const questionCard={...g.cardOf('a','q'),red_reason:'release'};
+  onlyMark(g,form==='short'?g.short('a','q',{questionCard}):g.full('a','q',{},{questionCard}));
+ }
+});
 it('word-added with other evidence says that the new evidence is not saved, and with the same evidence it does not',async t=>{
  for(const [evidence,other] of [['message 9',true],['message 2',false]]){
   const g=await garden(t);g.asked('a','q',{red:null});const r=wordAdded(g.ask('a','q',{red:'release'},{evidence}));
@@ -183,6 +213,18 @@ it('below another Gardener the refusals of accept-answer and of the form for an 
  for(const answer of [ownWords(),words()]){const r=keepsAll(g,()=>g.accept('a',{answer}));assert.doesNotMatch(JSON.stringify(r),/assignment-escalate/);says(r,/caller Gardener/);}
  const {way}=await import(require('node:url').pathToFileURL(require('node:path').join(require('./person-matter-world.cjs').SUBJECT,'lib/way.mjs')).href);
  const r=keepsAll(g,()=>way({project:g.project,now:now(),form:{kind:'answer',requestId:'b',question:'q',words:'Yes.',reading:'It goes out.',how_to_undo:null}}));assert.doesNotMatch(JSON.stringify(r.faults),/assignment-escalate/,short(r.faults));
+});
+// Where only the Publisher's receipt counts, the receipt is the business of the top Gardener too.
+const RECEIPT_ONLY={
+ 'a Publisher is there':(put)=>put('.cadence/publisher/bindings/tracker.json',{}),
+ 'the project states it':(put,own)=>put('package.json',{...own,cadence:{...own.cadence,personQuestions:'mark'}})};
+for(const [name,set] of Object.entries(RECEIPT_ONLY))it(`below another Gardener, where only a receipt counts because ${name}, a refusal names the way up too`,async t=>{
+ const fs=require('node:fs'),path=require('node:path'),g=await garden(t,{above:'all'}),file=path.join(g.project,'package.json');
+ const put=(at,value)=>{const to=path.join(g.project,at);fs.mkdirSync(path.dirname(to),{recursive:true});fs.writeFileSync(to,JSON.stringify(value));};set(put,fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{});
+ assert.equal(g.check('b',{red_reason:'merge'}).status,'blocked-decision');g.asked('a','q',{red:'release'});
+ for(const [way,call] of Object.entries({short:()=>g.short('a','q'),full:()=>g.full('a','q'),person:()=>g.person('a','q'),'accept-answer':()=>g.accept('b',{answer:ownWords()}),'accept-answer, person':()=>g.accept('b',{answer:words()})})){
+  const r=keepsAll(g,call);says(r,/up to your caller Gardener/);assert.doesNotMatch(JSON.stringify(r),/assignment-escalate|personQuestions/,`${way}: ${short(r)}`);
+ }
 });
 it('and that way works: the same event with the word goes up, the person answers there, and the answer comes down',async t=>{
  const {all:[low,top],send,card}=await levels(t,2);send(0,low.asked('t0','q',card('q',{red:null})).relay,'q');
