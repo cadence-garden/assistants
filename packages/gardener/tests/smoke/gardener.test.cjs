@@ -230,7 +230,7 @@ test('G8 intake as code: no read, no card; the handoff answers itself; two findi
     inputs: {sprint: 'Sprint 4', velocity: 5, candidates: ['#21', '#22', '#24']}};
   assert.strictEqual(run(['delegate-task', '--spec', spec(root, id + '-ticket.json', ticket)]).json.status, 'pending-confirmation');
   assert.strictEqual(run(['delegate-confirm', '--request-id', id, '--receiver', 'product-owner', '--assignment', id + '-a', '--confirmed-at', '2026-12-14T09:00:00Z']).json.ok, true);
-  const ask = (n, question, sources) => run(['assignment-event', '--spec', spec(root, `${id}-q${n}.json`, {requestId: id, event: {id: 'q' + n, event: 'blocked', requestId: id, evidence: 'planning step ' + n, at: `2026-12-14T09:0${n}:00Z`, question, ...(sources ? {sources_checked: sources} : {})}})], {env: fx.env, extra: run8}).json;
+  const ask = (n, question, sources, who = {red_reason: null}) => run(['assignment-event', '--spec', spec(root, `${id}-q${n}.json`, {requestId: id, event: {id: 'q' + n, event: 'blocked', requestId: id, evidence: 'planning step ' + n, at: `2026-12-14T09:0${n}:00Z`, question, ...who, ...(sources ? {sources_checked: sources} : {})}})], {env: fx.env, extra: run8}).json;
   const read = [{source: 'handoff', state: 'read', finding: 'read the ticket', result: 'no answer seen'}];
 
   // 1. A question without sources_checked, or without the handoff read in it, is returned unexecuted; nothing is recorded.
@@ -252,6 +252,10 @@ test('G8 intake as code: no read, no card; the handoff answers itself; two findi
   assert.deepStrictEqual([held.ok, held.status, held.intake], [true, 'applied', undefined]);
   assert.strictEqual(run(['question-resolve', '--spec', spec(root, id + '-r2.json', {requestId: id, question: 'q2', at: '2026-12-14T09:03:00Z'})], {extra: run8}).json.status, 'not-in-sources');
   run(['question-resolve', '--spec', spec(root, id + '-r2b.json', {requestId: id, question: 'q2', at: '2026-12-14T09:04:00Z', found: {source: 'file', where: 'docs/sprint-goal.md', value: 'the Product Owner'}})], {extra: run8});
+
+  // Without red_reason nobody has said who decides: the first question stays open, although the handoff could answer it.
+  const unsaid = ask(3, 'What velocity should I plan Sprint 4 with?', read, {});
+  assert.deepStrictEqual([unsaid.ok, unsaid.status, unsaid.intake, unsaid.findings, run(['assignment-state', '--request-id', id]).json.openQuestion?.eventId], [true, 'applied', undefined, undefined, 'q3'], JSON.stringify(unsaid));
 
   // 3. The second finding for the same role in the run cancels the assignment for replacement.
   const second = ask(5, 'Which candidates are in scope for this sprint?', read);
