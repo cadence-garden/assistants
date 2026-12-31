@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const repo = 'assistants';
 const {order, read} = require('./release-order.cjs');
 const templates = require('./build-professions.cjs').plan().map(t => t.name);
+const publisher = require('./build-publisher.cjs').FOLDER, generated = [...templates, publisher];
 const scope = '@cadence-garden/';
 const names = order(read([path.join(root, 'packages')])).map(p => p.name.slice(scope.length));
 const folder = name => path.join(root, 'packages', name);
@@ -21,7 +22,7 @@ function accepts(range, version) {
 }
 
 function validate() {
-  assert.deepEqual([...names].sort(), ['assistant-base', 'gardener', ...templates].sort(), 'Every package is Assistant Base, the Gardener or a listed template');
+  assert.deepEqual([...names].sort(), ['assistant-base', 'gardener', ...generated].sort(), 'Every package is Assistant Base, the Gardener, the Publisher or a listed template');
   for (const name of names) {
     const p = pkg(name);
     assert.equal(p.name, scope + name);
@@ -73,8 +74,8 @@ async function waitForDependencies(name) {
   }
 }
 
-// A template is generated and has no checks of its own; its packed content is scanned from here, without exceptions.
-function templateContent(name) {
+// A template and the Publisher are generated and have no checks of their own; their packed content is scanned from here, without exceptions.
+function generatedContent(name) {
   const {scan} = require('../packages/assistant-base/scripts/packed-leak-check.cjs');
   const identity = require('../.github/identity.json');
   const out = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {cwd: folder(name), encoding: 'utf8', shell: process.platform === 'win32'}));
@@ -86,12 +87,13 @@ function check() {
   const run = (cwd, ...args) => execFileSync(process.execPath, args, {cwd, stdio: 'inherit'});
   run(root, 'scripts/licence-check.cjs');
   run(root, 'scripts/build-professions.cjs', '--check');
+  run(root, 'scripts/build-publisher.cjs', '--check');
   // In a pull request only the changed packages are packed (CADENCE_PACKAGES, a JSON list from ci-plan.cjs); before a release all.
   const chosen = process.env.CADENCE_PACKAGES ? JSON.parse(process.env.CADENCE_PACKAGES) : names;
   for (const name of names.filter(name => chosen.includes(name))) {
     console.log('Checking ' + name);
     run(root, 'scripts/licence-check.cjs', folder(name));
-    if (templates.includes(name)) { templateContent(name); continue; }
+    if (generated.includes(name)) { generatedContent(name); continue; }
     run(folder(name), 'scripts/rehash.cjs', '--check');
     run(folder(name), 'scripts/packed-leak-check.cjs');
   }

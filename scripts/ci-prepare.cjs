@@ -16,7 +16,9 @@ if (complete && !scrum) throw Error('--complete needs --scrum: the full form wal
 const composition = complete || process.argv.includes('--composition');
 const gardener = path.join(assistants, 'gardener');
 const templates = require('./build-professions.cjs').plan().map(t => t.name);
-const packages = [path.join(assistants, 'assistant-base'), gardener, ...templates.map(name => path.join(assistants, name))];
+// No process brings the Publisher's package yet: Agentic Scrum has its roles from Assistant Base, and they may be there only once.
+const extra = [...templates, ...(scrum ? [] : [require('./build-publisher.cjs').FOLDER])];
+const packages = [path.join(assistants, 'assistant-base'), gardener, ...extra.map(name => path.join(assistants, name))];
 if (scrum) packages.push(path.join(scrum, 'agentic-scrum'));
 
 function smokePart(words) {
@@ -36,11 +38,11 @@ for (const cwd of packages) {
 // Use the same clean, token-free, tarball-only Cadence install as the smoke tests.
 const {buildGarden, install, tarball, gardener: run, copies} = require(path.join(gardener, 'tests/smoke/support.cjs'));
 const garden = buildGarden({plant: Boolean(scrum)});
-// A garden without a process has no templates. The tests of this repository load them, so they are added for these tests only.
+// A garden without a process has none of these packages. The tests of this repository load them, so they are added for these tests only.
 const alone = !scrum && composition;
 if (!scrum && !composition) {
   const file = path.join(garden, 'package.json'), project = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const name of templates) project.dependencies['@cadence-garden/' + name] = tarball(name);
+  for (const name of extra) project.dependencies['@cadence-garden/' + name] = tarball(name);
   fs.writeFileSync(file, JSON.stringify(project, null, 2) + '\n');
   install(garden);
 }
@@ -48,7 +50,7 @@ const versions = copies(garden);
 const semver = require(path.join(garden, 'node_modules', 'semver'));
 for (const folder of packages) {
   const p = require(path.join(folder, 'package.json'));
-  if (alone && templates.includes(path.basename(folder))) { assert.equal(versions[p.name], undefined, p.name + ' belongs to a process only'); continue; }
+  if (alone && extra.includes(path.basename(folder))) { assert.equal(versions[p.name], undefined, p.name + ' belongs to a process only'); continue; }
   assert.deepEqual(versions[p.name], [p.version], p.name + ' must be installed exactly once at the tested version');
   for (const [name, range] of Object.entries(p.peerDependencies || {})) {
     assert(semver.satisfies(versions[name]?.[0], range), p.name + ' requires ' + name + '@' + range);

@@ -25,12 +25,14 @@ if (build) {
     if (job === 'gardener') run(dir, 'scripts/build-layer.mjs');
     run(dir, 'scripts/rehash.cjs');
   }
+  run('.','scripts/build-publisher.cjs');
 } else {
   const chosen = process.env.CADENCE_TESTS ? JSON.parse(process.env.CADENCE_TESTS) : tested;
   const parts = part === undefined ? ['repository', ...chosen] : part === 'all' ? ['repository', ...tested, ...setParts(sets)] : [part];
   for (const one of parts) {
     if (one === 'repository') {
       run('.','scripts/build-professions.cjs','--check');
+      run('.','scripts/build-publisher.cjs','--check');
       run('.','assistants/publisher/verify.mjs');
       run('.','assistants/publisher/program/connect/trials/stop-at-freeze-try.mjs');
       run('.','--test','tests/*.test.cjs');

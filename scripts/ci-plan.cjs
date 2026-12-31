@@ -41,14 +41,14 @@ function needs(file, world) {
     if (/^(README|CONTRIBUTING)\.md$|^docs\//.test(inside)) return {...none, tests, packages: [name]};
     if (name === BASE) { jobs.push('sets'); parts.push(...setParts(world.sets)); }
     if (name === GARDENER) jobs.push('scrum-linux', 'scrum-windows', 'complete-answers', 'new-project');
-    if (inside === 'package.json') jobs.push('release-rehearsal', ...(tests.length ? ['new-project'] : []));
+    if (inside === 'package.json') jobs.push('release-rehearsal', ...([BASE, GARDENER].includes(name) ? ['new-project'] : []));
     if (!(name === BASE && OWN_TO_BASE.test(inside))) for (const [who, dep] of world.exact) if (dep === name && world.tested.includes(who)) {
       tests.push(who);
       if (who === GARDENER) jobs.push('scrum-linux');
     }
     return {jobs: [...(tests.length ? ['windows'] : []), ...jobs], parts: [...tests, ...parts], tests, packages: [name]};
   }
-  if (file === 'profession-templates.json') return none;
+  if (/^(profession-templates\.json|scripts\/build-publisher\.cjs)$/.test(file)) return none;
   if (/^assistants\/publisher\//.test(file)) return {...none, jobs: ['windows'], parts: ['repository']};
   if (/^scripts\/(local-registry|new-project)\.cjs$/.test(file)) return {...none, jobs: ['new-project', 'release-rehearsal']};
   if (/^scripts\/release-rehearsal\.cjs$|^\.github\/workflows\/publish\.yml$/.test(file)) return {...none, jobs: ['release-rehearsal']};
