@@ -10,7 +10,9 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 // The oldest Assistant Base a template works with. Raise it only when a template needs a newer one: every template then needs a release.
-const BASE_RANGE = '^0.6.0';
+// Wide on purpose: a template is a name, a role and a parent, so a new minor version of Assistant Base asks no release of it.
+// tests/professions.test.cjs loads each template with the Assistant Base of this repository, in every run.
+const BASE_RANGE = '>=0.6.0 <1.0.0';
 const SCOPE = '@cadence-garden/', BASE = SCOPE + 'assistant-base', REVISION = /^sha256:[0-9a-f]{64}$/;
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const digest = content => createHash('sha256').update(content).digest('hex');

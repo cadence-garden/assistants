@@ -27,7 +27,7 @@
     "NOTICE"
   ],
   "peerDependencies": {
-    "@cadence-garden/assistant-base": "^0.6.0",
+    "@cadence-garden/assistant-base": ">=0.6.0 <1.0.0",
     "@cadence-garden/developer": "^0.3.0"
   }
 }

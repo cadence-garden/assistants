@@ -14,9 +14,11 @@ const names = order(read([path.join(root, 'packages')])).map(p => p.name.slice(s
 const folder = name => path.join(root, 'packages', name);
 const pkg = name => require(path.join(folder(name), 'package.json'));
 
-// Exact versions and ^ ranges are the only two forms in use here.
+// Exact versions, ^ ranges and `>=a.b.c <1.0.0` are the only forms in use here; `floor` is the lowest version of each.
+const WIDE = /^>=(\d+\.\d+\.\d+) <1\.0\.0$/, floor = range => WIDE.exec(range)?.[1] ?? range.replace('^', '');
 function accepts(range, version) {
-  const [major, minor, patch] = version.split('.').map(Number), [a, b, c] = range.replace('^', '').split('.').map(Number);
+  const [major, minor, patch] = version.split('.').map(Number), [a, b, c] = floor(range).split('.').map(Number);
+  if (WIDE.test(range)) return major === 0 && a === 0 && (minor > b || (minor === b && patch >= c));
   if (!range.startsWith('^')) return range === version;
   return major === a && (a ? minor > b || (minor === b && patch >= c) : minor === b && patch >= c);
 }
@@ -39,7 +41,7 @@ function validate() {
       }
     }
     for (const [dep, range] of Object.entries(p.peerDependencies || {})) {
-      assert.match(range, /^\^?\d+\.\d+\.\d+$/, dep + ' needs an exact version or a minimum such as ^0.1.0');
+      assert(/^\^?\d+\.\d+\.\d+$/.test(range) || (templates.includes(name) && dep === scope + 'assistant-base' && WIDE.test(range)), dep + ' needs an exact version or a minimum such as ^0.1.0; only a template takes a wide range of Assistant Base');
       assert(names.includes(dep.slice(scope.length)), dep + ' is not a public workspace');
       assert(accepts(range, pkg(dep.slice(scope.length)).version), p.name + ' does not accept ' + dep + ' of this repository');
     }
@@ -60,7 +62,7 @@ const rehearsal = process.env.CADENCE_REHEARSAL_REGISTRY, registry = rehearsal |
 async function waitForDependencies(name) {
   for (const [dep, range] of Object.entries({...pkg(name).dependencies, ...pkg(name).peerDependencies})) {
     if (!dep.startsWith(scope)) continue;
-    const version = range.replace('^', '');
+    const version = floor(range);
     const url = registry + dep + '/-/' + dep.slice(scope.length) + '-' + version + '.tgz';
     for (let attempt = 1; ; attempt++) {
       try {
