@@ -280,7 +280,10 @@ class Station {
   // belongs to a person does not become an ordinary one by being asked again without its word.
   remembered(q) {
     if (q.card.question.redReason) return null;
-    return [...this.questions.values()].find(one => one.card.question.redReason && sameMatter(one.card.question, q.card.question))?.card.question.redReason ?? null;
+    // Its own word, or one that a station beyond added.
+    const word = one => one.card.question.redReason ?? one.sentWord ?? null;
+    const known = [...this.questions.values()].find(one => word(one) && sameMatter(one.card.question, q.card.question));
+    return known ? word(known) : null;
   }
 
   personal(q) { return Boolean(q.card.question.redReason || this.remembered(q)); }

@@ -252,3 +252,35 @@ test('R2 caught: the station that remembers release asks Top something else for 
  const before=g.saved(),refused=g.mine(taken);assert.deepEqual([refused.code,refused.ok],[1,false],short(refused));assert.equal(g.saved(),before);
  const answered=g.person('q2','Only on Monday.');assert.equal(g.pass(answered,HELPER).goesOn.answer.text,'Only on Monday.');
 });
+
+// ---- the answer came home, and the asker asks anew ----
+
+// Low asks `q2` with null, Mid adds the word it remembers, Top has the answer, and it comes home.
+const cameHome=(t,answer)=>{
+ const g=chats(t);g.ask(WRITER,'q1','release');g.pass(onward(g,WRITER,g.pass(g.ask(HELPER,'q2',null,version(1)),WRITER)),TOP);
+ const answered=answer(g);assert.equal(answered.state,'answered',short(answered));assert.equal(g.pass(g.pass(answered,WRITER),HELPER).state,'answered','set-up: the answer is home');return g;
+};
+const NEXT={holding:{blockedStep:'publish the second page',checkpointRef:'docs/page.md'}};
+for(const [by,answer] of [['a permission',g=>g.permission('q2')],['the person',g=>g.person('q2','Yes.')]])
+ for(const [name,more] of [['another step and another recommendation',{...version(1),recommendation:{answer:'No',reason:'It is late',reversible:true},...NEXT}],['other options',{...version(2),...NEXT}]])
+  test(`R2 caught: a station above added the word, and ${by} answered; the asker asks anew with null and ${name}: no earlier answer, and it goes up to the person`,t=>{
+   const g=cameHome(t,answer),asked=g.ask(HELPER,'q9',null,more);
+   assert.deepEqual([asked.state,asked.linkedTo??null,asked.goesOn?.answer?.text],['asked',null,undefined],`it takes over no answer: ${short(asked)}`);
+   const received=g.pass(asked,WRITER);assert.equal(received.state,'needs-judgment',short(received));assert.ok(!received.judgment.permitted.includes('mine'),short(received.judgment.permitted));
+   const top=g.pass(onward(g,WRITER,received),TOP);assert.ok(!(top.judgment?.permitted??[]).includes('mine'),short(top.judgment?.permitted));
+   const before=g.saved(),refused=g.mine(top);assert.deepEqual([refused.code,refused.ok],[1,false]);assert.equal(g.saved(),before);
+   const home=g.pass(g.pass(g.person('q9','Only on Monday.'),WRITER),HELPER);assert.deepEqual([home.requestId,home.state,home.goesOn?.answer.text],['q9','answered','Only on Monday.']);
+  });
+test('R2 pass: two askers below are linked, and the word is added further up: the answer by a permission reaches both, and both take it',t=>{
+ const g=chats(t),askers=['example/one','example/two'];
+ g.good(undefined,'station',{...STATIONS[HELPER],down:askers});for(const address of askers)g.good(undefined,'station',{owner:address.at(-1),address,up:HELPER,down:[]});
+ g.ask(WRITER,'q1','release');const first=g.pass(g.ask(askers[0],'q2',null),HELPER),up=onward(g,HELPER,first);
+ assert.equal(g.pass(g.ask(askers[1],'q3',null),HELPER).linkedTo,'q2','set-up: the second waits with the first');
+ g.pass(onward(g,WRITER,g.pass(up,WRITER)),TOP);const answered=g.permission('q2');assert.equal(answered.state,'answered',short(answered));
+ const low=g.pass(g.pass(answered,WRITER),HELPER);
+ for(const [i,id] of ['q2','q3'].entries()){const home=g.pass(low,askers[i]);assert.deepEqual([home.requestId,home.state,home.goesOn?.answer.text],[id,'answered','Yes, by SP-1.']);}
+});
+test('R2 pass: a question that no station marked: the answer comes home over two stations, and the same question for another step takes it',t=>{
+ const g=chats(t);g.pass(onward(g,WRITER,g.pass(g.ask(HELPER,'q2',null),WRITER)),TOP);const answered=g.mine(g.good(TOP,'status',{requestId:'q2'}));assert.equal(answered.state,'answered',short(answered));
+ g.pass(g.pass(answered,WRITER),HELPER);const again=g.ask(HELPER,'q9',null,NEXT);assert.deepEqual([again.state,again.goesOn?.answer.text],['answered','Yes.'],short(again));
+});
