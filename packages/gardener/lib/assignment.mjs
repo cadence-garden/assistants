@@ -226,11 +226,36 @@ export function checkedAssignment(root,requestId){
   return {failure:{ok:false,status:'binding-mismatch',requestId,detail:error.message,responsibility:'sender',writes:[]}};
  }
 }
-export function saveAssignment(root,record){
- if(record.schemaVersion===2)record.historyBinding=historyBinding(record);
- const file=output(root,recordPath(record.requestId));fs.mkdirSync(path.dirname(file),{recursive:true});
- const temporary=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temporary,JSON.stringify(record,null,2)+'\n',{flag:'wx'});fs.renameSync(temporary,file);
- return file;
+// The only writer of these records, so what it refuses no command can save, now or later: answering a
+// card with red_reason while that card holds neither the Publisher's receipt nor the record of the
+// chat. An answer that is in the file already is left alone, however it got there.
+export function saveAssignments(root,records){
+ for(const record of records){const problem=answerWithoutPerson(root,record);if(problem)throw Object.assign(Error(`Nothing was saved. ${problem}`),{code:'PERSON_NOT_ASKED'});}
+ return records.map(record=>{
+  if(record.schemaVersion===2)record.historyBinding=historyBinding(record);
+  const file=output(root,recordPath(record.requestId));fs.mkdirSync(path.dirname(file),{recursive:true});
+  const temporary=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temporary,JSON.stringify(record,null,2)+'\n',{flag:'wx'});fs.renameSync(temporary,file);
+  return file;
+ });
+}
+export const saveAssignment=(root,record)=>saveAssignments(root,[record])[0];
+// Every question card of a record with all that answers it: from the job itself and from its acceptance.
+const questionsOf=record=>[
+ ...(record?.history||[]).filter(h=>h.questionCard).map(h=>({key:'question '+h.id,card:h.questionCard,short:h.answeredV1===true,lines:record.history.filter(l=>['answer','answer-revision'].includes(l.kind)&&l.question===h.id)})),
+ ...(record?.dispositions||[]).flatMap((d,i)=>d.questionCard?[{key:'acceptance question '+(i+1),card:d.questionCard,short:false,lines:[]}]:[])];
+function answerWithoutPerson(root,record){
+ let saved=null;
+ try{saved=JSON.parse(fs.readFileSync(output(root,recordPath(record.requestId)),'utf8'));}catch{}
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),before=new Map(questionsOf(saved).map(q=>[q.key,q]));
+ for(const {key,card,short,lines} of questionsOf(record)){
+  const was=before.get(key);
+  if(!card.red_reason&&!was?.card.red_reason)continue;
+  const answer=card.answer&&!same(card.answer,was?.card.answer)?card.answer:null,added=lines.filter(l=>!was?.lines.some(o=>same(o,l))),shortened=short&&!was?.short;
+  if(!answer&&!added.length&&!shortened)continue;
+  const asked=askedInChat(card),fromChat=asked&&!shortened&&!personAnswerGaps(card.answer,asked).length&&added.every(l=>l.answeredBy===PERSON&&l.answer===card.answer.text&&l.revision===card.answer.revision);
+  if(added.some(l=>l.stub)||!wentToPerson(card)&&!fromChat)return `Job ${record.requestId}, ${key}: only the person answers it (${card.red_reason??was.card.red_reason}), and its card does not show that the person was asked.`;
+ }
+ return null;
 }
 const comparable=ticket=>JSON.stringify(Object.keys(ticket).sort().map(k=>[k,ticket[k]]));
 
@@ -397,8 +422,7 @@ export function recordEvent({project,requestId,event}){
  if(pinned){entry.revision=e.revision;entry.owner=e.owner??before.owner;}
  record.history.push(entry);
  if(received?.mode==='reused')record.history.push({id:`${e.id}:answer`,kind:'answer',requestId,question:e.id,answer:received.card.answer.text??null,answeredBy:received.card.answer.decided_by,at:e.at,revision:received.card.answer.revision,reused:true});
- const file=saveAssignment(root,record),state=assignmentState(record);
- if(received?.linkedRecord)saveAssignment(root,received.linkedRecord);
+ const [file]=saveAssignments(root,[record,...(received?.linkedRecord?[received.linkedRecord]:[])]),state=assignmentState(record);
  const writes=[file,...(received?.linkedRecord?[output(root,recordPath(received.linkedRecord.requestId))]:[])];
  // Relay one hop: to the immediate caller's route, addressed to the upstream ticket.
  // A question card adds the holder's additions[] entry and keeps the plain question
@@ -421,6 +445,56 @@ export function recordEvent({project,requestId,event}){
  return {ok:true,status:received?.status||'applied',changed:true,state,relay,...(decision?{decision}:{}),...card,acceptance,userNotification:record.callbacks.user.includes(e.event),record:file,writes};
 }
 
+// A card carrying red_reason is answered only after it went to the person. saveAssignments holds that
+// for every way; both forms of an answer ask here before, for a refusal that says what to do. Each of
+// `cards` needs its own proof.
+// The Publisher's receipt shows it. Without a Publisher the top Gardener records on the card what
+// it asked in the chat (`asked_in_chat`), and then only the person's own words count, as a cardAnswer.
+const hasReceipt=card=>text(card?.human_escalation?.publisher_receipt);
+// A receipt counts only on the card that needs the person, and never when it was a mere notice.
+export const askedByReceipt=escalation=>text(escalation?.publisher_receipt)&&escalation.level!=='yellow';
+const wentToPerson=card=>Boolean(card?.red_reason)&&askedByReceipt(card.human_escalation);
+const cardsOf=(records,requestId)=>records.flatMap(r=>(r.history||[]).filter(h=>h.questionCard?.request_id===requestId).map(h=>h.questionCard));
+const plainWords=q=>String(q??'').toLowerCase().replace(/\s+/g,' ').trim();
+const sameQuestion=(a,b)=>plainWords(a.question)===plainWords(b.question)&&(a.request_id===b.request_id||a.dedup_key===b.dedup_key);
+// Proof stands on the card itself. It is taken over only from a card that asks this very question:
+// another copy of the same card, or one with the same key and the same words.
+function takeOverProof(card,others){
+ if(!card?.red_reason||wentToPerson(card))return;
+ const same=others.filter(c=>c&&c!==card&&c.red_reason&&sameQuestion(c,card)),receipt=same.find(wentToPerson);
+ if(receipt){card.human_escalation=structuredClone(receipt.human_escalation);return;}
+ const chat=askedInChat(card)?null:same.map(askedInChat).filter(Boolean).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))[0];
+ if(chat)card.asked_in_chat={...chat};
+}
+const BINDINGS='.cadence/publisher/bindings';
+// Read from the project each time: 'yes', 'no', or 'unknown' when the folder cannot be read.
+function publisherThere(root){
+ try{
+  let at=root;
+  for(const part of BINDINGS.split('/')){at=path.join(at,part);if(!stat(at))return 'no';if(!fs.statSync(at).isDirectory())return 'unknown';}
+  return fs.readdirSync(at).length?'yes':'no';
+ }catch{return 'unknown';}
+}
+const PERSON='the person';
+// What an answer from the chat lacks to be the person's own answer to what was asked.
+const personAnswerGaps=(given,asked)=>[[given?.decided_by===PERSON,'decided_by: "the person"'],[given?.level==='red','level: "red"'],[text(given?.text),'text: the words of the person'],[text(given?.reading),'reading: how you understand them'],
+ [Date.parse(given?.answered_at)>=Date.parse(asked.at),`answered_at: not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
+function needsPerson(root,cards,ids,{given}={}){
+ for(const red of cards.filter(c=>c?.red_reason&&!wentToPerson(c))){
+  const other=red.request_id&&ids.request_id&&red.request_id!==ids.request_id?` It is the linked card ${red.request_id}.`:'';
+  const refuse=detail=>({ok:false,status:'refused',reason:'red-item-needs-human-escalation',detail:detail+other,...ids,changed:false,writes:[]});
+  const asked=askedInChat(red);
+  if(publisherThere(root)!=='no')return refuse(`A card carrying red_reason (${red.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt.`);
+  if(!given)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: put it to the person, record that with assignment-escalate and askedInChat, then send the person's words as cardAnswer; this short form never answers it.`);
+  if(!asked)return refuse(`Only the person answers this card (${red.red_reason}). Without a Publisher: ask the person in the chat, then record the words with assignment-escalate (askedInChat, at), then send the answer.`);
+  const wrong=personAnswerGaps(given,asked);
+  if(wrong.length)return refuse(`The person's answer from the chat needs in cardAnswer: ${wrong.join('; ')}.`);
+ }
+ return null;
+}
+const askedInChat=card=>text(card?.asked_in_chat?.words)&&!Number.isNaN(Date.parse(card.asked_in_chat.at))?card.asked_in_chat:null;
+const linkedCard=(root,entry)=>entry?.linkedTo?readAssignment(root,entry.linkedTo.requestId)?.history?.find(h=>h.id===entry.linkedTo.eventId)?.questionCard:undefined;
+
 // Relay an answer back to the same owner that asked. A v1 answer is plain text
 // (`answer`, `answeredBy`). A card answer (`cardAnswer`, or the answered
 // `questionCard` relayed from above) carries the complete answer block; it resumes
@@ -435,13 +509,18 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
   const open=assignmentState(record).openQuestion;
   if(!open||open.eventId!==question)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
   const entry=record.history.find(h=>h.id===question);
+  const own=entry?.questionCard,held=linkedCard(root,entry),copies=own?cardsOf(ledger(root),own.request_id):[],reason=incoming?.red_reason??copies.find(c=>c.red_reason)?.red_reason;
+  if(own&&!own.red_reason&&reason)own.red_reason=reason;
+  if(own)takeOverProof(own,[...copies,held]);
+  const refusal=needsPerson(root,[own??(reason?{red_reason:reason}:null),held],{requestId,...(entry?.questionCard?{request_id:entry.questionCard.request_id}:{})});
+  if(refusal)return refusal;
   // A v1 answer on a card closes it for dedup without a complete answer block to reuse.
   if(entry?.questionCard)entry.answeredV1=true;
   record.history.push({id:`${question}:answer`,kind:'answer',requestId,question,answer,answeredBy,at});
   const file=saveAssignment(root,record),owner=answerTarget(record,entry);
   return {ok:true,status:'answer-relayed',to:owner,state:assignmentState(record),relay:{to:owner,requestId,question,answer},record:file,writes:[file]};
  }
- const plain=text(answer)?answer:text(given?.text)?given.text:null,by=text(answeredBy)?answeredBy:given?.decided_by;
+ let plain=text(answer)?answer:text(given?.text)?given.text:null,by=text(answeredBy)?answeredBy:given?.decided_by;
  const missing=[['requestId',requestId],['question',question],['answer',plain],['answeredBy',by],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
  const invalid=answerProblems(given);
  if(missing.length||invalid.length)return {ok:false,status:'returned-unexecuted',missing:[...missing,...invalid],writes:[]};
@@ -453,12 +532,20 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  if(incoming&&incoming.request_id!==card.request_id)return {ok:false,status:'request-id-mismatch',expected:card.request_id,received:incoming.request_id,writes:[]};
  if(incoming&&incoming.correlation_id!==card.correlation_id)return {ok:false,status:'correlation-id-mismatch',expected:card.correlation_id,received:incoming.correlation_id,writes:[]};
  if(entry.linkedTo)return {ok:false,status:'linked-asker',detail:'This asker is linked to an open card; answer that card and the answer reaches every linked asker.',linkedTo:entry.linkedTo,writes:[]};
- // Adopt the top Gardener's escalation from the card relayed down, never invent one.
- if(!card.human_escalation&&incoming?.human_escalation?.publisher_receipt)card.human_escalation=incoming.human_escalation;
- if(card.red_reason||incoming?.red_reason){
-  if(!card.red_reason)card.red_reason=incoming.red_reason;
-  if(!text(card.human_escalation?.publisher_receipt))return {ok:false,status:'refused',reason:'red-item-needs-human-escalation',detail:`A card carrying red_reason (${card.red_reason}) is answered only with the top Gardener's human_escalation and its Publisher receipt.`,requestId,request_id:card.request_id,changed:false,writes:[]};
- }
+ // Adopt the top Gardener's escalation from the card relayed down, never invent one: the top
+ // Gardener itself has no card from above, only what it recorded.
+ if(!card.red_reason&&incoming?.red_reason)card.red_reason=incoming.red_reason;
+ if(record.parent&&hasReceipt(incoming)&&(!card.human_escalation||card.red_reason&&!wentToPerson(card)))card.human_escalation=incoming.human_escalation;
+ if(record.parent&&!card.asked_in_chat&&askedInChat(incoming))card.asked_in_chat=incoming.asked_in_chat;
+ const skipped=new Set(),saved=ledger(root,skipped),copies=cardsOf(saved,card.request_id),askers=saved.flatMap(other=>(other.history||[]).filter(h=>h.linkedTo?.request_id===card.request_id&&h.holder===entry.holder).map(h=>{const rec=load(other.requestId);return {rec,ent:rec.history.find(x=>x.id===h.id)};}));
+ const reason=copies.find(c=>c.red_reason)?.red_reason;if(!card.red_reason&&reason)card.red_reason=reason;
+ const cards=[card,...askers.map(a=>a.ent.questionCard)];
+ for(const c of cards)takeOverProof(c,[...cards,...copies]);
+ const refusal=needsPerson(root,cards,{requestId,request_id:card.request_id},{given});
+ if(refusal)return refusal;
+ // From the chat: the words and the name are the person's, whatever stands beside the cardAnswer.
+ if(cards.some(c=>c.red_reason&&!wentToPerson(c))){plain=given.text;by=given.decided_by;}
+
  if(card.closure)return {ok:false,status:'card-closed',closure:card.closure,request_id:card.request_id,changed:false,writes:[]};
  const current=card.answer;
  if(current&&given.revision<=current.revision)return {ok:true,status:'duplicate-ignored',detail:'This answer revision is already recorded (one callback per request_id and revision).',request_id:card.request_id,revision:given.revision,changed:false,state:assignmentState(record),writes:[]};
@@ -466,7 +553,7 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  const holder=record.ticket.caller;
  notes.push({by:holder,at,adopted:adopted||(given.decided_by===holder?'decided-on-basis':'yes'),note:text(note)?note:given.decided_by===holder?'decided here':`adopted from ${given.decided_by}`});
  const next={...card,answer:{...given,text:plain},answer_notes:notes,...(current?{answer_history:[...(card.answer_history||[]),current]}:{})};
- const skipped=new Set(),deliveries=[],apply=(rec,ent,cardValue)=>{
+ const deliveries=[],apply=(rec,ent,cardValue)=>{
   ent.questionCard=cardValue;
   const open=assignmentState(rec).openQuestion,resumes=Boolean(open&&open.eventId===ent.id);
   rec.history.push(resumes?{id:`${ent.id}:answer`,kind:'answer',requestId:rec.requestId,question:ent.id,answer:plain,answeredBy:by,at,revision:given.revision}
@@ -476,11 +563,8 @@ export function relayAnswer({project,requestId,question,answer,answeredBy,at,car
  };
  apply(record,entry,next);
  // Every linked asker (same dedup_key or linked by judgement at this holder) gets every revision.
- for(const other of ledger(root,skipped))for(const h of other.history||[])if(h.linkedTo?.request_id===card.request_id&&h.holder===entry.holder){
-  const rec=load(other.requestId),ent=rec.history.find(x=>x.id===h.id);
-  apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
- }
- const writes=[...new Set([...records.values()].map(r=>saveAssignment(root,r)))];
+ for(const {rec,ent} of askers)apply(rec,ent,{...ent.questionCard,answer:next.answer,answer_notes:notes,...(next.answer_history?{answer_history:next.answer_history}:{})});
+ const writes=[...new Set(saveAssignments(root,[...records.values()]))];
  const [own,...linked]=deliveries;
  return {ok:true,status:current?'answer-replaced':'answer-relayed',to:own.to,resumed:own.resumed,request_id:card.request_id,revision:given.revision,state:assignmentState(record),relay:own.relay,linked,...skippedRecords(skipped),
   ...(given.level==='yellow'&&!current?{forwardForView:'yellow answer under ownership: also forward the card one hop up for the person\'s view (the top Gardener sets the advisory attention mark through Publisher)'}:{}),
@@ -623,6 +707,13 @@ function receiveCard(root,record,e){
   const areas=ownedAreas(root,record);
   if(!areas.includes(card.area))return stop({ok:false,status:'returned-unexecuted',reason:SENDER_NOT_CHILD,requestId:card.request_id,missing:[],sender,area:card.area,rightOwner:`the owner of area ${card.area} (${holder} owns ${areas.join(', ')||'no area'})`,responsibility:'sender'});
  }
+ // Only the top Gardener records that the person was asked: a receipt that comes with a
+ // question counts only when the ledger already holds it for this card, and as it stands there.
+ const kept=text(card.human_escalation?.publisher_receipt)&&cardsOf(ledger(root,skipped),card.request_id).find(c=>c.human_escalation?.publisher_receipt===card.human_escalation.publisher_receipt);
+ if(kept)card.human_escalation=structuredClone(kept.human_escalation);else delete card.human_escalation;
+ delete card.asked_in_chat;
+ // Nor is a question for the person answered or closed by the one who asks it.
+ if(card.red_reason){delete card.answer;delete card.closure;}
  const hopId=`${card.request_id}/h${card.chain.length+1}`;
  // Replay: the same request_id and hop_id returns the recorded state; never forwards twice.
  for(const other of ledger(root))for(const h of other.history||[])if(h.hopId===hopId&&h.questionCard?.request_id===card.request_id)
@@ -638,9 +729,15 @@ function receiveCard(root,record,e){
  if(judged){
   if(!text(judged.reason))return stop({ok:false,status:'returned-unexecuted',missing:['event.linkTo.reason']});
   match=null;
-  for(const other of ledger(root))for(const h of other.history||[])if(!match&&h.holder===holder&&!h.linkedTo&&h.questionCard?.request_id===judged.request_id&&!cardClosed(h.questionCard))match={requestId:other.requestId,eventId:h.id,request_id:judged.request_id,state:'open'};
+  for(const other of ledger(root))for(const h of other.history||[])if(!match&&h.holder===holder&&!h.linkedTo&&h.questionCard?.request_id===judged.request_id&&!cardClosed(h.questionCard))match={requestId:other.requestId,eventId:h.id,request_id:judged.request_id,card:h.questionCard,state:'open'};
   if(!match)return stop({ok:false,status:'no-open-card',detail:`${holder} holds no open card ${judged.request_id} to link by judgement.`});
  }
+ // A question for the person waits only with one for the person that asks the same, and takes
+ // only an answer that was given after the person was asked.
+ const afterAsking=c=>wentToPerson(c)&&!(Date.parse(c.answer?.answered_at)<Date.parse(c.human_escalation.raised_at));
+ const ordinary=Boolean(card.red_reason&&match&&(!sameQuestion(card,match.card)||(match.state==='open'?!match.card.red_reason:!afterAsking(match.card))));
+ if(ordinary&&judged)return stop({ok:false,status:'refused',reason:'red-item-needs-human-escalation',request_id:card.request_id,detail:`This card carries red_reason (${card.red_reason}) and ${match.request_id} is an ordinary card or asks something else. Send it without linkTo.`});
+ if(ordinary)match=match.state==='closed'?{...match,ordinary}:null;
  if(match?.state==='open'){
   const target=match.requestId===record.requestId?record:readAssignment(root,match.requestId),held=target.history.find(h=>h.id===match.eventId);
   held.questionCard.linked_askers=[...(held.questionCard.linked_askers||[]),{request_id:card.request_id,return_to:card.callback.return_to,checkpoint_ref:card.holding?.checkpoint_ref,linked_at:e.at,...(judged?{linked_by_judgement:true,reason:judged.reason}:{})}];
@@ -648,12 +745,12 @@ function receiveCard(root,record,e){
    linkedRecord:target===record?null:target,report:{...skippedRecords(skipped),linked:{to:match.request_id,detail:'Linked to the open card this owner holds; no second relay. Every answer revision reaches this asker.'}}};
  }
  // A damaged record may hold a newer answer or the open card: then nothing is reused.
- if(match?.state==='closed'&&!skipped.size&&sameBasis(card.sources_checked,match.card.sources_checked)){
-  card.answer=match.card.answer;card.answer_notes=[...(match.card.answer_notes||[])];
+ if(match?.state==='closed'&&!match.ordinary&&!skipped.size&&sameBasis(card.sources_checked,match.card.sources_checked)){
+  card.answer=match.card.answer;card.answer_notes=[...(match.card.answer_notes||[])];takeOverProof(card,[match.card]);
   return {card,mode:'reused',status:'answer-reused',entry:{...full,reusedFrom:{requestId:match.requestId,eventId:match.eventId,request_id:match.request_id}},
    report:{...skippedRecords(skipped),reused:{from:match.request_id,answer:match.card.answer,relay:{to:asker,requestId:record.requestId,question:e.id,answer:match.card.answer.text??null,questionCard:card}}}};
  }
- return {card,mode:'held',entry:full,report:{...skippedRecords(skipped),...(match?.state==='closed'?{relayedAnew:{closed:match.request_id,detail:skipped.size?`The closed answer is not reused: these damaged records may hold a newer one: ${[...skipped].join(', ')}.`:'The basis changed since the closed card was answered.'}}:{})}};
+ return {card,mode:'held',entry:full,report:{...skippedRecords(skipped),...(match?.state==='closed'?{relayedAnew:{closed:match.request_id,detail:match.ordinary?'This question is for the person; no earlier answer with a Publisher receipt is there to reuse.':skipped.size?`The closed answer is not reused: these damaged records may hold a newer one: ${[...skipped].join(', ')}.`:'The basis changed since the closed card was answered.'}}:{})}};
 }
 
 // Holder forwards a card to the owner of another area: one `area` hop recorded on
@@ -681,8 +778,9 @@ export function resumeOnStub({project,requestId,question,at}){
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  const entry=record.history.find(h=>h.id===question&&h.questionCard),open=assignmentState(record).openQuestion;
  if(!entry||!open||open.eventId!==question)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
- const card=entry.questionCard,due=card.holding?.answer_by;
+ const card=entry.questionCard,due=card.holding?.answer_by,forPerson=[card,linkedCard(root,entry),...cardsOf(ledger(root),card.request_id)].some(c=>c?.red_reason);
  if(!text(due)||Date.parse(at)<Date.parse(due))return {ok:false,status:'not-due',answer_by:due??null,changed:false,writes:[]};
+ if(forPerson)return {ok:true,status:'held',reported:true,detail:'Past answer_by, and only the person decides this: no stub is used, the step stays held; report it to the asker.',changed:false,state:assignmentState(record),writes:[]};
  if(card.stub_if_unanswered===undefined||card.stub_if_unanswered===null||card.stub_if_unanswered==='none')return {ok:true,status:'held',reported:true,detail:'Past answer_by with no stub: the step stays held; report it to the asker.',changed:false,state:assignmentState(record),writes:[]};
  const stub=typeof card.stub_if_unanswered==='string'?card.stub_if_unanswered:JSON.stringify(card.stub_if_unanswered);
  record.history.push({id:`${question}:stub`,kind:'answer',stub:true,requestId,question,answer:stub,answeredBy:record.confirmation.receiver,at});
@@ -693,7 +791,7 @@ export function resumeOnStub({project,requestId,question,at}){
 // Top escalation: no caller above, so the top Gardener asks the person through
 // Publisher. Without a receipt this returns the Publisher request only; the card
 // records human_escalation only after the Publisher readback. No tracker write here.
-export function escalateToHuman({project,requestId,question,bindings,level='red',item,receipt,at}){
+export function escalateToHuman({project,requestId,question,bindings,level='red',item,receipt,at,askedInChat:words}){
  const root=projectRoot(project),missing=[['requestId',requestId],['question',question]].filter(([,v])=>!text(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
@@ -701,8 +799,18 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  if(!entry)return {ok:false,status:'no-open-question',requestId,question,writes:[]};
  if(record.parent)return {ok:false,status:'not-top-gardener',detail:'A delegate Gardener forwards the card to its caller Gardener; only the top Gardener escalates to the person.',writes:[]};
  const card=entry.questionCard;
- if(card.human_escalation&&!cardClosed(card))return {ok:true,status:'already-escalated',human_escalation:card.human_escalation,changed:false,writes:[]};
+ // A red card of which the person only got a notice can still be put to them.
+ if(card.human_escalation&&!cardClosed(card)&&!(level==='red'&&card.red_reason&&!wentToPerson(card)))return {ok:true,status:'already-escalated',human_escalation:card.human_escalation,changed:false,writes:[]};
  if(!['red','yellow'].includes(level))return {ok:false,status:'returned-unexecuted',missing:[],invalid:['level: red or yellow'],writes:[]};
+ // Without a Publisher no mark and no receipt can exist: the card records what was asked in the chat.
+ const inChat=level==='red'&&(bindings?.attention_mark??null)===null&&publisherThere(root)==='no';
+ if(words!==undefined&&inChat&&card.red_reason){
+  const wrong=[['askedInChat',text(words)],['at',text(at)&&!Number.isNaN(Date.parse(at))]].filter(([,ok])=>!ok).map(([k])=>k);
+  if(wrong.length)return {ok:false,status:'returned-unexecuted',missing:wrong,changed:false,writes:[]};
+  card.asked_in_chat={words,at};
+  const file=saveAssignment(root,record);
+  return {ok:true,status:'asked-in-chat',asked_in_chat:card.asked_in_chat,request_id:card.request_id,record:file,writes:[file],next:'Wait for the person; record the answer with assignment-answer and cardAnswer (text: the words of the person, reading: how you understand them, decided_by "the person", level red).'};
+ }
  const target=text(item)?item:card.origin?.item;
  if(!text(target))return {ok:false,status:'returned-unexecuted',missing:['item'],writes:[]};
  // One mark per item at the highest open level: a yellow card on an item that
@@ -717,7 +825,7 @@ export function escalateToHuman({project,requestId,question,bindings,level='red'
  }
  if(!text(mark)){
   const g=attentionGap(root,record,card,level,'bindings.attention_mark',at,{detail:'No attention mark is bound for this deployment.'});
-  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g};
+  return {ok:false,...seen,status:'blocked',reported_as_asked:false,request_id:card.request_id,...g,...(card.red_reason&&level==='red'?{next:inChat?'No Publisher is here: ask the person in the chat, then send this again with askedInChat (the words you used) and at.':'A Publisher is bound here, or its folder cannot be read, so an answer from the chat is not taken: bind attention_mark, then send this again.'}:{})};
  }
  // A damaged record may hold an open red card for this item: yellow could lower its mark.
  if(skippedRecords&&shown==='yellow')return {ok:false,...seen,status:'blocked',gap:'damaged-records',reported_as_asked:false,detail:`No yellow mark is set: these assignment records are damaged and may hold an open red card for the item: ${skippedRecords.join(', ')}. Repair them first; a red mark is still possible.`,request_id:card.request_id,item:target,changed:false,writes:[]};

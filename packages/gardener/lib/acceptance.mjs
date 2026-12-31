@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {projectRoot} from './files.mjs';
-import {readAssignment,saveAssignment,assignmentState,checkedAssignment} from './assignment.mjs';
+import {readAssignment,saveAssignment,assignmentState,checkedAssignment,askedByReceipt} from './assignment.mjs';
 import {reworkProgress} from './delegation-unit.mjs';
 
 // The question escalation card and its ticket-check rules, from the
@@ -224,7 +224,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   return {ok:false,status:'closed-unanswered',request_id:card.request_id,detail:'The assignment was cancelled while its card was open; acceptance never resumes.',resume:null,writes:[file]};
  }
  const escalation=humanEscalation&&typeof humanEscalation==='object'?humanEscalation:card.human_escalation;
- if(card.red_reason!==undefined&&!text(escalation?.publisher_receipt))return {ok:false,status:'refused',request_id:card.request_id,detail:`A ${card.red_reason} decision is answered only by the person through human_escalation with its Publisher receipt.`,resume:null,writes:[]};
+ if(card.red_reason!==undefined&&!askedByReceipt(escalation))return {ok:false,status:'refused',request_id:card.request_id,detail:`A ${card.red_reason} decision is answered only by the person through human_escalation with its Publisher receipt.`,resume:null,writes:[]};
  const current=card.answer;
  if(current&&a.revision===current.revision)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
  if(!current&&a.revision!==1||current&&(a.revision<=current.revision||a.supersedes!==current.revision))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};

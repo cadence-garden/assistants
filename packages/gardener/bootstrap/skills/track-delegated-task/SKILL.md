@@ -137,8 +137,13 @@ ledger entry); v1 callers still receive the plain `question` and `answer`.
   returns the Publisher request (`bindings.attention_mark`; `question_cards` names
   this card and the other open cards on the item); record it again with
   the Publisher `receipt` after readback. A `red_reason` card is answered only
-  after that. `question-cards --escalated-item <item>` lists open escalated cards;
+  after that, in either form, and never by a stub or an ordinary question's answer. A yellow notice does not count as asking. `question-cards --escalated-item <item>` lists open escalated cards;
   `question-card --request-id <id>` reads one card: holder, open or closed, item.
+- No Publisher (`.cadence/publisher/bindings/` is missing or empty): ask the person
+  a `red_reason` card in the chat, then record it with `assignment-escalate` and
+  `askedInChat` (the words you used) and `at`. Answer with `cardAnswer` only:
+  `text` the person's words unchanged, `reading` how you understand them,
+  `decided_by` "the person", `level` red, `answered_at` after the question.
 - When an escalated card closes (answered, or `assignment-close` as
   `returned-unexecuted`, `closed-unanswered` or `declined`), `assignment-clear`
   returns the Publisher clear request, or lowers the mark to the highest open
