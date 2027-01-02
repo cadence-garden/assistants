@@ -1,0 +1,398 @@
+{
+ "block": "publish",
+ "operations": {
+  "prepare": {
+   "about": "Completes, checks and saves a request to the one who writes outside, and prints the message for them. Sends nothing.",
+   "input": {
+    "type": "object",
+    "required": [ "text", "action", "target", "why", "allowedBy", "seen", "next" ],
+    "properties": {
+     "requestId": {
+      "type": "string",
+      "format": "id"
+     },
+     "text": {
+      "type": "string",
+      "format": "text",
+      "description": "the path of the file with the text, inside the project"
+     },
+     "action": {
+      "enum": [ "create", "update", "comment", "send", "draft", "upload", "remove", "status", "link", "push", "review", "merge", "release" ]
+     },
+     "target": {
+      "type": "object",
+      "properties": {
+       "binding": {
+        "type": "string",
+        "format": "text",
+        "description": "the ID under which the writer knows the place"
+       },
+       "describe": {
+        "type": "string",
+        "format": "text",
+        "description": "the place in plain words"
+       }
+      },
+      "description": "a record with binding or describe: the place outside"
+     },
+     "why": {
+      "type": "string",
+      "format": "text",
+      "description": "why it is published"
+     },
+     "allowedBy": {
+      "type": "string",
+      "format": "text",
+      "description": "who allowed this publication, and where that stands"
+     },
+     "seen": {
+      "type": "object",
+      "required": [ "text", "at" ],
+      "properties": {
+       "text": {
+        "type": "string",
+        "format": "text",
+        "description": "what stands at the target now"
+       },
+       "at": {
+        "type": "string",
+        "format": "time"
+       }
+      },
+      "description": "a record with text and at: what stood at the target, and when you looked"
+     },
+     "next": {
+      "type": "string",
+      "format": "text",
+      "description": "what goes on here once the result is in"
+     },
+     "title": {
+      "type": "string",
+      "format": "text"
+     },
+     "itemType": {
+      "type": "string",
+      "format": "text"
+     },
+     "subject": {
+      "type": "string",
+      "format": "text",
+      "description": "the item, thread or document that the action is about"
+     },
+     "commit": {
+      "type": "string",
+      "format": "text",
+      "description": "a commit or branch of this repository"
+     },
+     "media": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [ "id", "file", "contentType" ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "format": "id"
+        },
+        "file": {
+         "type": "string",
+         "format": "text",
+         "description": "the path of a file inside the project"
+        },
+        "contentType": {
+         "type": "string",
+         "format": "text"
+        },
+        "alt": {
+         "type": "string",
+         "format": "text"
+        }
+       }
+      }
+     },
+     "format": {
+      "type": "object",
+      "properties": {
+       "template": {
+        "type": "string",
+        "format": "text"
+       },
+       "inline": {
+        "type": "string",
+        "format": "text"
+       },
+       "requiredSections": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "format": "text"
+        }
+       },
+       "requiredFields": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "format": "text"
+        }
+       },
+       "allowedLabels": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "format": "text"
+        }
+       }
+      },
+      "description": "a record with template or inline"
+     },
+     "labels": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "format": "text"
+      }
+     },
+     "fields": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "beside": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "format": "id"
+      },
+      "description": "a list with the IDs of open requests for the same place and action that are meant beside this one"
+     }
+    }
+   },
+   "example": {
+    "text": "drafts/answer.md",
+    "action": "comment",
+    "target": {
+     "describe": "issue 12 of the project example"
+    },
+    "why": "The reader asked which version to use",
+    "allowedBy": "the person, in this chat: \"answer them\"",
+    "seen": {
+     "text": "three comments, the last one is the question",
+     "at": "2026-12-31T10:00:00.000Z"
+    },
+    "next": "close the task"
+   }
+  },
+  "result": {
+   "about": "Takes in the result from the writer and compares it with the request.",
+   "input": {
+    "type": "object",
+    "required": [ "schema", "request_id", "request_sha256", "status", "at" ],
+    "properties": {
+     "schema": {
+      "const": "cadence-publication-result-v1"
+     },
+     "request_id": {
+      "type": "string",
+      "format": "id"
+     },
+     "request_sha256": {
+      "type": "string",
+      "format": "sha256"
+     },
+     "status": {
+      "enum": [ "received", "question", "done", "not-done", "partial", "uncertain" ]
+     },
+     "at": {
+      "type": "string",
+      "format": "time"
+     },
+     "remote_ref": {
+      "type": "string",
+      "format": "text",
+      "description": "the address of what stands there now"
+     },
+     "sent_sha256": {
+      "type": "string",
+      "format": "sha256",
+      "description": "the SHA-256 of what was sent"
+     },
+     "readback": {
+      "type": "object",
+      "required": [ "at", "sha256", "text" ],
+      "properties": {
+       "at": {
+        "type": "string",
+        "format": "time"
+       },
+       "sha256": {
+        "type": "string",
+        "format": "sha256"
+       },
+       "text": {
+        "type": "string",
+        "format": "text",
+        "description": "what was read there, in short"
+       }
+      },
+      "description": "a record with at, sha256, text: what was read there after the write"
+     },
+     "reason": {
+      "type": "string",
+      "format": "text"
+     },
+     "differs": {
+      "type": "string",
+      "format": "text",
+      "description": "why what stands there differs from the text of the request"
+     },
+     "question": {
+      "type": "string",
+      "format": "text"
+     }
+    },
+    "allOf": [
+     {
+      "if": {
+       "properties": {
+        "status": {
+         "const": "done"
+        }
+       }
+      },
+      "then": {
+       "required": [ "remote_ref", "sent_sha256", "readback" ],
+       "properties": {
+        "remote_ref": {
+         "description": "the address of what stands there now"
+        },
+        "sent_sha256": {
+         "description": "the SHA-256 of what was sent"
+        },
+        "readback": {
+         "description": "what was read there after the write; without it, it is not done"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "status": {
+         "const": "not-done"
+        }
+       }
+      },
+      "then": {
+       "required": [ "reason" ],
+       "properties": {
+        "reason": {
+         "description": "a text"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "status": {
+         "const": "partial"
+        }
+       }
+      },
+      "then": {
+       "required": [ "reason" ],
+       "properties": {
+        "reason": {
+         "description": "a text"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "status": {
+         "const": "uncertain"
+        }
+       }
+      },
+      "then": {
+       "required": [ "reason" ],
+       "properties": {
+        "reason": {
+         "description": "a text"
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "status": {
+         "const": "question"
+        }
+       }
+      },
+      "then": {
+       "required": [ "question" ],
+       "properties": {
+        "question": {
+         "description": "a text"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "example": {
+    "schema": "cadence-publication-result-v1",
+    "request_id": "answer-12",
+    "request_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "done",
+    "at": "2026-12-31T10:05:00.000Z",
+    "remote_ref": "https://example.org/answers/12",
+    "sent_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "readback": {
+     "at": "2026-12-31T10:05:00.000Z",
+     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "text": "the comment as sent"
+    }
+   }
+  },
+  "withdraw": {
+   "about": "Takes a request back.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "reason" ],
+    "properties": {
+     "requestId": {
+      "type": "string",
+      "format": "id"
+     },
+     "reason": {
+      "type": "string",
+      "format": "text"
+     }
+    }
+   },
+   "example": {
+    "requestId": "answer-12",
+    "reason": "The question is settled"
+   }
+  },
+  "status": {
+   "about": "Shows the requests whose ticket is on, or one request with its message. Changes nothing.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "requestId": {
+      "type": "string",
+      "format": "id"
+     }
+    }
+   },
+   "example": {
+    "requestId": "answer-12"
+   }
+  }
+ }
+}

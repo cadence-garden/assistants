@@ -1,6 +1,6 @@
 {
   "name": "@cadence-garden/assistant-base/toolshed",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "main": "index.cjs"
 }

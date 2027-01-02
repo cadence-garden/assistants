@@ -53,6 +53,14 @@ The requester prepares one request ([schema](../../schemas/publication-request.s
 - **Target or intent:** a known binding id, or a plain description of the
   destination when no binding is known yet.
 - **Authority:** the reference that authorizes this publication.
+- **Optional:** `reason` (why it is published), `state_seen` (what the requester saw at the
+  target, and when) and `source_commit`. If something else stands at the target now than in
+  `state_seen`, Publisher asks before it writes.
+
+**The command `cadence-assistant-base publish prepare <facts.json>` writes this request**: it
+completes, checks and saves it and prints the message for Publisher. Without a writer in the
+settings of the project the request is `held`: nothing is sent, and no other assistant writes
+in its place, also not when the person allows the one act.
 
 `scripts/validate-publication-contract.py request <file>` checks a request offline. It first
 validates the request against its [schema](../../schemas/publication-request.schema.json)
@@ -83,6 +91,23 @@ each medium where its marker sits, never collected at the end. It uploads or
 attaches media the way the binding's format says the target supports. If the
 target cannot carry inline media, Publisher returns `blocked` with that reason
 instead of moving media elsewhere.
+
+## The result
+
+Publisher returns one result for each request ([schema](../../schemas/publication-result.schema.json)):
+
+| Field | What |
+|---|---|
+| `request_id`, `request_sha256` | The request, and the sum of the message that brought it. A result for an old revision closes nothing |
+| `status` | `received`, `question`, `done`, `not-done`, `partial` or `uncertain` |
+| `remote_ref`, `sent_sha256`, `readback` | Needed for `done`: where it stands, the sum of what was sent, and when, with which sum, what was read there after the write |
+| `differs` | Needed for `done` when what was sent is not the text of the request, or what stands there is not what was sent: why, for example another markup |
+| `reason`, `question` | Needed for `not-done`, `partial`, `uncertain`; for `question` |
+
+`cadence-assistant-base publish result <file.json> --sender <address>` compares it with the
+request. `done` and `not-done` close the request. `partial` and `uncertain` leave it open, and
+nothing is sent a second time. The command compares Publisher's report with the request, not
+with the world: whether the publication serves its purpose, the requester sees by looking.
 
 ## Bindings: how Publisher knows a target
 

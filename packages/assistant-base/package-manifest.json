@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "faaddba082569b57ff22c58b9a9b86877a7d688c02bbf42d2122a34fc24fc924"
+      "sha256": "422e4921f71355ff56a4b8591594980123e202a93c539d5886b69de81a3ca3dd"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -452,6 +452,11 @@
       "path": "agents/base-assistant/modules/compute.md",
       "owner": "@cadence-garden/assistant-base",
       "sha256": "40365c856b854d62258968eca718e61479cf08a0aad02073191e56be2bb309f3"
+    },
+    {
+      "path": "agents/base-assistant/modules/publication-request.md",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "86aadaf158a04d2c72d6a1744500e3c506b3de8907a8cd029def9f64b9ffdb3b"
     },
     {
       "path": "agents/base-assistant/modules/question-ask.md",
@@ -831,7 +836,7 @@
     {
       "path": "docs/process/publication-contract.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "fee7904b351825e91e2d847a6f13461b0e65f2b951b1b39ce83a935681ec1637"
+      "sha256": "6e00e0aa8d73b084ee207f94056e9f63176336a054bcb605405b7d2fde10821f"
     },
     {
       "path": "docs/process/publication-defaults.md",
@@ -916,7 +921,7 @@
     {
       "path": "instructions/assistant-core.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "8575e4b889a67fece2e14a51eb2f01692860bb6f30f9082629747ea2ec1d568a"
+      "sha256": "8d271465818f784c1c361fc8f2db936fafd79e8ef10da5cc62cf0807f53ea13c"
     },
     {
       "path": "instructions/compute-budget.md",
@@ -1016,7 +1021,12 @@
     {
       "path": "schemas/publication-request.schema.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "a955fdf7c4b08cd15e2ddbde5d239799d5515ec76c7a439761662f835dd7b302"
+      "sha256": "9e22445fe1fe1454c490529529ce7394dc604e683230074b377352598ab0ac59"
+    },
+    {
+      "path": "schemas/publication-result.schema.json",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "16b39b95bb431895537b7fb54b16055e3b552560b7b60072170744dc53657268"
     },
     {
       "path": "schemas/publisher-binding.schema.json",

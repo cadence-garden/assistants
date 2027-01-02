@@ -1,4 +1,4 @@
-// The one check at the door of the five commands. What an input has to look like stands in blocks/<unit>.block.json; the
+// The one check at the door of the six commands. What an input has to look like stands in blocks/<unit>.block.json; the
 // handler of every block (lib/block) says all faults of it in one answer, before the unit does anything. The rules of the
 // units stay as they are: what only a unit can know comes out through the same handler, in the same form.
 import path from 'node:path';
@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 import handler from '../../lib/block/block.cjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), { describe, show, say, nameOf, FILE } = handler;
-export const NAMES = ['question', 'inbox', 'helper', 'effect', 'release'];
+export const NAMES = ['question', 'inbox', 'helper', 'effect', 'release', 'publish'];
 const OPTIONS = ['station', 'sender', 'order'];
-const WITHOUT_FILE = ['question status', 'inbox status', 'helper status', 'effect report'];
+const WITHOUT_FILE = ['question status', 'inbox status', 'helper status', 'effect report', 'publish status'];
 // The option that a call needs, besides --station; the only one it may have.
-const needed = (unit, operation) => (unit === 'inbox' && operation === 'arrive' ? 'sender' : unit === 'effect' && operation !== 'order' ? 'order' : null);
+const needed = (unit, operation) => ((unit === 'inbox' && operation === 'arrive') || (unit === 'publish' && operation === 'result') ? 'sender' : unit === 'effect' && operation !== 'order' ? 'order' : null);
 const VALUES = { station: 'your own address', sender: 'the address that stands on the message', order: 'the request ID of the order' };
 
 const fault = (field, kind, found, expected) => ({ field, kind, found, expected });

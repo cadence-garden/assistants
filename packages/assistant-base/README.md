@@ -7,7 +7,7 @@ Shared runtime for [Cadence](https://github.com/cadence-garden) assistants:
 - the **Base Assistant** every Cadence role extends, with the general assistant
   conduct (core instructions and conditional modules);
 - shared tool roles (Source Reader, Documentation Maintainer, Evidence Judge), exported as `@cadence-garden/assistant-base/toolshed`;
-- the rules about who may write outside of a project, the form of a request to the Publisher and
+- the rules about who may write outside of a project, the form of a request to the Publisher and of its result, and
   the program that checks it. The Publisher itself is the package `@cadence-garden/publisher`;
 - the Cadence patterns the Base Assistant cites (from the public Cadence Patterns).
 
@@ -74,11 +74,15 @@ Assistants call these; you can too, in the folder of the project:
 | `effect <operation> [<file.json>]` | Says before a step whether it is allowed, has to wait, or needs a judgment. Operations: `order`, `ask`, `judge`, `refused`, `report` |
 | `release adopt <file.json>` | Puts a new release into the project, whole or not at all, and keeps the old one |
 | `release which <file.json>` | Says which release a call uses |
+| `publish prepare <file.json>` | Makes a request to the Publisher out of the facts (what, where, why, who allowed it, what stood there), checks its form, saves it and prints the message. Sends nothing. Without a writer in the settings the request is held |
+| `publish result <file.json>` | Takes in the Publisher's result and compares it with the request. A finished request is closed; a partial or uncertain one stays open and is never sent twice |
+| `publish withdraw <file.json>` | Takes a request back |
+| `publish status [<file.json>]` | Shows the open requests, or one with its message |
 
-`question`, `inbox`, `helper`, `effect` and `release` print one JSON. A refusal has exit code 1 and always the same form, see [below](#programs-with-a-config): it names every fault at once and shows a right example. `--template` in place of the file prints the empty form of the input.
+`question`, `inbox`, `helper`, `effect`, `release` and `publish` print one JSON. A refusal has exit code 1 and always the same form, see [below](#programs-with-a-config): it names every fault at once and shows a right example. `--template` in place of the file prints the empty form of the input.
 
 - `--station <address>` says which chat is calling. Give it with every call; it may be left out only while the project has a single station. `question permission-entry` does not need it, and `release` does not take it.
-- `inbox arrive` also needs `--sender <address>`, the address that stands on the message.
+- `inbox arrive` and `publish result` also need `--sender <address>`, the address that stands on the message.
 - `effect` also needs `--order <requestId>`, except for `effect order`, which saves the paths of an order first.
 
 ### Who may do what
@@ -162,7 +166,7 @@ registers them with the garden owner's consent.
 - **Config.** `.cadence/hooks/config.json` is optional. It may be saved as UTF-8 with or without a byte order mark, or as UTF-16. A file that exists and cannot be read is never taken for an empty one: outward writes wait for every session, and an approved hook change leaves the file as it is and goes on waiting:
   - `parentChannel.askTools` and `parentChannel.fieldTools`: which tools and fields ask the person;
   - `ownerAskGate.off` and `ownerAskGate.ownerHeld` (waivers: disable the gate, or add regular-expression patterns that mark an item the person holds);
-  - `soleWriter.writerDirs` (writer folders inside the project: the session the host started there is the writer, so a restarted writer needs nothing from the person; the installing layer registers the hooks in each folder with `--garden`, so they read the project's config), `soleWriter.writerSessions` (pinned session ids: the host session id `CLAUDE_CODE_HOST_SESSION_ID`, which a `claude -p` child inherits, or the hook input's `session_id`), `soleWriter.channel` (the redirect target; default `rulesCard.writeChannel`), `soleWriter.allow` and `soleWriter.off` (waivers), `soleWriter.mcpServers` (MCP server name patterns; default `github`). Without a writer the hook does nothing. A writer role is not accepted: a session declares its own role, so any session could claim it. After the writer's session is replaced, the person re-pins it (the denial names the command and the new id);
+  - `soleWriter.writerDirs` (writer folders inside the project: the session the host started there is the writer, so a restarted writer needs nothing from the person; the installing layer registers the hooks in each folder with `--garden`, so they read the project's config), `soleWriter.writerSessions` (pinned session ids: the host session id `CLAUDE_CODE_HOST_SESSION_ID`, which a `claude -p` child inherits, or the hook input's `session_id`), `soleWriter.channel` (the redirect target; default `rulesCard.writeChannel`), `soleWriter.requestsTo` (the address to which `publish` sends requests, and from which it takes results, when that is another chat than the pinned one; it lets nobody write), `soleWriter.allow` and `soleWriter.off` (waivers), `soleWriter.mcpServers` (MCP server name patterns; default `github`). Without a writer the hook does nothing. A writer role is not accepted: a session declares its own role, so any session could claim it. After the writer's session is replaced, the person re-pins it (the denial names the command and the new id);
   - **Waivers.** `off` is `{expires, reason}` and `allow`/`ownerHeld` entries are `{pattern, expires, reason}`, with `expires` a date (YYYY-MM-DD) at most 90 days ahead when set. An entry without them, or past its date, is ignored by the hooks and reported by `configProblems` (`@cadence-garden/assistant-base/hooks/config-rules`), which the installing layer's status and doctor show;
   - `configGuard.ownerCommand`: the config command named in denials (propose, approve, owner-run changes), registered by the installing layer; `claudeRunners.allow`: waivers whose `pattern` is the sha256 of a file that runs the `claude` CLI, which an approved runner (such as an evaluation runner) needs; `claudeRunners.guard`: `"off"` switches off the check on starting new model sessions, for this project only. Without the entry, `LAUNCH_GUARD_DEFAULT` in `hooks/config-rules.cjs` decides. A person writes it by hand in `config.json`; the guard refuses an assistant that tries to write it, and it cannot be proposed. Unlike a waiver it has no end date, on purpose: it holds until a person takes it out. With `off`, a script may also start a new session without permission checks or with other settings; the other guards may then not hold in that session.
   - `ticketChannel.tools` and `ticketChannel.scope` (`all` or `delegates`);
@@ -248,6 +252,15 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 |---|---|---|
 | 1 | Ten rules that need the judgment of an assistant were not tried with a model. Nobody has seen a fault. No command of this release asks a model these questions | Read what an assistant decides from them, as before |
 | 1 | Five rules, on questions between assistants, on a helper that could not be started and on an unfinished result, were not tried with a model either. Nobody has seen a fault | Read what an assistant reports about them, as before |
+
+**`publish`**
+
+| Level | What | What to do |
+|---|---|---|
+| 3 | A place named in words and the same place named by its ID count as two places. So a second request for it is not refused | Name a place always in the same way |
+| 3 | Without a fitting Python the form is not checked here, and a key in the text is not found. The message says "not checked here" | Install Python 3.11 or later with PyYAML |
+| 4 | Of two calls at the same moment the second can be refused with "writer busy". Nothing is lost | Call again |
+| 4 | After an uncertain result the command prints no message that only asks the writer to look | Write this card by hand |
 
 **`shell-sign-gate`**
 

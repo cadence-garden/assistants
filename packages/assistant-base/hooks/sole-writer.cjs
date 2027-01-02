@@ -22,6 +22,7 @@
 //                   (CLAUDE_CODE_HOST_SESSION_ID, which a `claude -p` child inherits) or the hook
 //                   input's session_id. A role is not accepted: a session declares its own role,
 //                   so any session could claim it;
+//   requestsTo      where `publish` sends a request, when that is another chat than the one that writes; it lets nobody write
 //   channel         the redirect target named in the denial (default: rulesCard.writeChannel);
 //   allow           waivers [{pattern, expires, reason}]; a write whose command text matches passes;
 //   mcpServers      regular-expression sources for MCP server names to govern (default: github);
@@ -388,7 +389,7 @@ function decide(input, cfg = {}, env = process.env, now = new Date(), root = pro
   return {
     decision: 'deny', reason: `outward write outside the sole writer (${first.kind})`, writes: blocked.map(x => x.kind),
     message: `Outward write (${first.kind}): only this project's sole writer makes outward writes, and this session is not it. ` +
-      `External writes go only through ${channel}. Send it a Request card with the exact command or change, its target and its intent; ` +
+      `External writes go only through ${channel}. Send it a Request card with the exact command or change, its target and its intent: \`cadence-assistant-base publish prepare <file.json>\` makes this card out of what, where, why and who allowed it; ` +
       'the writer runs its egress scan, makes the write and returns a Callback. Read-only commands, local commits and pushes to a local path are not affected (write that path out when a variable hides it). ' +
       'Do not route around this check.' +
       (dirs.length ? ` The writer is the session started in ${opts.writerDirs.join(', ')}; a writer session that runs elsewhere is not the writer.` : '') +

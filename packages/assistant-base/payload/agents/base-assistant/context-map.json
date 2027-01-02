@@ -103,6 +103,16 @@
         "agents/base-assistant/modules/test-mode.md"
       ],
       "requires": []
+    },
+    {
+      "id": "base-assistant.publication",
+      "triggers": [
+        "publication.request"
+      ],
+      "resources": [
+        "agents/base-assistant/modules/publication-request.md"
+      ],
+      "requires": []
     }
   ],
   "budget": {
@@ -123,10 +133,14 @@
     "definition": {
       "source": "cadence-garden/assistants",
       "url": "https://github.com/cadence-garden/assistants",
-      "updatedAt": "2026-12-18T00:00:00Z",
-      "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14"
+      "updatedAt": "2027-01-02T00:00:00Z",
+      "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5"
     },
     "priorRevisions": [
+      {
+        "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
+        "note": "Definition of 2026-12-18T00:00:00Z; superseded by the module base-assistant.publication."
+      },
       {
         "revision": "sha256:59eed2cdcea36e17d5f2cf07c5e3f9a946ebf5bdb31aa607d58f95369ba737a4",
         "note": "Definition of 2026-12-18T00:00:00Z; superseded by base-create."
@@ -166,6 +180,10 @@
         "module": "base-assistant.test-mode"
       },
       {
+        "section": "Publishing outside through the Publisher",
+        "module": "base-assistant.publication"
+      },
+      {
         "section": "Section-to-module triggers and source revisions",
         "resource": "agents/base-assistant/context-map.json"
       }
@@ -174,7 +192,7 @@
       {
         "layer": "public",
         "owner": "@cadence-garden/assistant-base",
-        "version": "0.6.1",
+        "version": "0.6.2",
         "sources": [
           "cadence-garden/assistant-base"
         ],

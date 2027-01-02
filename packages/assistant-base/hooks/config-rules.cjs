@@ -132,8 +132,8 @@ function setWriterDirs(cfg, {dirs = [], add = false, remove = [], clear = false}
 const writerDirs = (cfg, root) => ((cfg.soleWriter && Array.isArray(cfg.soleWriter.writerDirs)) ? cfg.soleWriter.writerDirs : []).map(d => path.resolve(root, String(d)));
 
 // Plain settings the person may set: the delegate card lines and channel settings, the redirect
-// target and governed MCP servers. Waivers, the writer pin and layer-registered keys have their own paths.
-const SETTABLE = /^(rulesCard|parentChannel|ticketChannel)(\.\w+)?$|^soleWriter\.(channel|mcpServers)$|^ownerApproval\.windowHours$/;
+// target, the address for requests (it lets nobody write) and governed MCP servers. Waivers, the writer pin and layer-registered keys have their own paths.
+const SETTABLE = /^(rulesCard|parentChannel|ticketChannel)(\.\w+)?$|^soleWriter\.(channel|requestsTo|mcpServers)$|^ownerApproval\.windowHours$/;
 
 // How long a proposed hook change waits for the person's word: ownerApproval.windowHours, a whole
 // number of hours from 1 to 168 (a week); 24 when unset or invalid. A person may answer hours later:
@@ -146,7 +146,7 @@ function approvalWindowHours(cfg) {
 }
 
 function setKey(cfg, key, value) {
-  if (!SETTABLE.test(key)) throw new Error(`${key} is not a plain setting; settable: rulesCard[.x], parentChannel[.x], ticketChannel[.x], soleWriter.channel, soleWriter.mcpServers, ownerApproval.windowHours (waivers and the writer have their own subcommands)`);
+  if (!SETTABLE.test(key)) throw new Error(`${key} is not a plain setting; settable: rulesCard[.x], parentChannel[.x], ticketChannel[.x], soleWriter.channel, soleWriter.requestsTo, soleWriter.mcpServers, ownerApproval.windowHours (waivers and the writer have their own subcommands)`);
   if (key === 'ownerApproval.windowHours' && value !== undefined && !validWindow(value)) throw new Error(`ownerApproval.windowHours is a whole number of hours from 1 to ${APPROVAL_WINDOW.max}`);
   const next = clone(cfg);
   const parts = key.split('.');

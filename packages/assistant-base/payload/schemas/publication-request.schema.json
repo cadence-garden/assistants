@@ -32,6 +32,13 @@
       "oneOf": [{"required": ["binding"]}, {"required": ["describe"]}]
     },
     "title": {"type": "string"},
+    "reason": {"type": "string", "minLength": 1, "description": "Why it is published. For Publisher; never published itself"},
+    "state_seen": {
+      "type": "object", "additionalProperties": false, "required": ["text", "at"],
+      "description": "What the requester saw at the target, and when. If something else stands there now, Publisher asks before it writes",
+      "properties": {"text": {"type": "string", "minLength": 1}, "at": {"type": "string", "minLength": 1}}
+    },
+    "source_commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The full ID of the commit the request is about"},
     "content": {"$ref": "#/$defs/file"},
     "media": {
       "type": "array",
