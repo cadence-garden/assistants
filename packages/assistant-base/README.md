@@ -55,10 +55,11 @@ Assistants call these; you can too, in the folder of the project:
 | `context <id>` | Shows which files one of these capabilities loads |
 | `patterns` | Shows which collection of Cadence patterns is in use |
 | `path <file or folder>` | Shows where a file or folder of the package lies on this computer |
-| `ticket-check <card.json> <ticket.md>` | Says which required fields a ticket lacks |
+| `ticket-check <card.json> <ticket.md>` | Says which required fields a ticket lacks, and what each of them asks for |
 | `size-check <context-map.json> [<folder>]` | Says whether the instructions of an assistant are within their size limits |
 | `python [<script.py> …]` | Shows which Python is used, or runs a script with it |
 | `block check <description.json> <operation> <file.json>` | Checks an input for a script of your own, see [below](#programs-with-a-config). `block template` and `block example` print the empty form and a right example |
+| `block verify <package folder>` | Checks that every block of a package answers a wrong call in the one form, see [below](#check-the-blocks-of-a-package) |
 | `question station <file.json>` | Saves who this chat is, who started it, and whom it started |
 | `question ask <file.json>` | Asks the one who started this chat |
 | `question receive <message>` | Takes in a question, an answer or a withdrawal |
@@ -127,15 +128,47 @@ Every program that an assistant calls with a config, here called a block, checks
 {
   "ok": false,
   "error": "question cancel: 2 faults. reason: missing, expected a text; requestID: \"q-1\", expected no such field; did you mean requestId?",
+  "case": "input",
+  "next": "Correct every field in \"faults\" at once, only with what is true: ... Stop and report the faults if the same field fails twice in the same way, or after three calls.",
   "faults": [{ "field": "reason", "kind": "missing", "found": "nothing", "expected": "a text" }],
   "example": { "requestId": "q-1", "reason": "The question is settled" }
 }
 ```
 
+- `case` says what it is, and `next` what the caller does now, so every assistant treats the answer alike:
+
+  | `case` | What it is | What `next` says |
+  |---|---|---|
+  | `input` | The call is wrong | Correct all named fields at once and call again |
+  | `unknown` | A value is missing that only whoever gave the order has | Look for it in the order, or ask; never invent it |
+  | `failed` | The program or its surroundings failed | Leave the input as it is. Call once more, or not at all when a part of the work may be done. Then report |
+  | `protection` | It is forbidden | The step ends |
+
+  A hook that refuses a call keeps its own form and has no `case`. The program does not count the calls, because each call is a new process that saves nothing; `next` names the limit.
 - `faults` names all faults (the example above is shortened). `kind` is `missing`, `unknown`, `type`, `value`, `conflict` (two fields contradict each other) or `state` (what only the program itself can know, such as an ID that is already used).
 - `found` is cut when it is long, and a value that looks like a key or a token gives only its length. It is known by its beginning, by a long run of letters and digits, or by the name of its field. That cannot catch every key: never put one into an input. `example` is `null` where none fits. `field` is `null` where no field is meant.
 
 A block brings one JSON file: for each operation what it is for (`about`), its `input` in a small part of JSON Schema, and one right `example`. The check, the refusal and the empty form all come from this file. A block in Node.js uses `require('@cadence-garden/assistant-base/block').describe(<file>)`; one in Python, run by `cadence-assistant-base python`, uses `from cadence_block import describe`; one in a shell calls `cadence-assistant-base block check`. The words that a description may use stand at the top of `lib/block/block.cjs`; any other word in it is an error.
+
+The core text of every assistant says only this much: an answer with `next` is no refusal of a guard, do what `next` says, and never read the source of the program.
+
+**What a block adds.** Mark a field with `"given": true` in the description when only whoever gave the order has its value. Say `state(operation, words, {case: 'failed'})`, or `'protection'`, where the block knows that the input is not the fault. Wrap the work in `run(operation, work)`: an error that nobody expected then comes out in the same form, only with its code or name, without inner paths. A shell script uses `cadence-assistant-base block failed <description.json> <operation> [again]`.
+
+### Check the blocks of a package
+
+A package names its programs in `blocks.json`, at its root:
+
+```json
+{
+  "blocks": [{ "program": "scripts/plan.py", "language": "python", "description": "scripts/plan.block.json", "call": ["<operation>", "<input>"] }],
+  "others": { "hooks/": "a guard: its refusal has a form of its own" }
+}
+```
+
+- `language` is `node`, `python` or `shell`. `call` holds the words after the program; write `<stdin>` in place of `<input>` when the input comes there. `calls` gives other words for single operations.
+- `others` names every other program, or a folder, with the reason why it is no block.
+
+`cadence-assistant-base block verify <package folder>` ends with exit code 1 when a program stands in neither list, when the example of a description does not pass, or when a block answers a broken file or an empty record in another form. In a test: `require('@cadence-garden/assistant-base/block-check').checkBlocks(<folder>, { cwd })` gives `{ ok, checked, faults }`. Only wrong inputs are sent, as a file in an empty temporary folder or in `cwd`, named from there. Programs are found by a command in `package.json`, by `.sh` and `.ps1`, by `#!`, and by the usual line that starts a file as a program; folders named `tests` are left out.
 
 ## Communication hooks
 

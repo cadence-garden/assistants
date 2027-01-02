@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const busy = file => new Error(`writer busy: ${file}`);
+const busy = file => Object.assign(new Error(`writer busy: ${path.basename(file)}`), { case: 'failed', again: true }); // one more call may pass
 
 // Windows refuses a file for a moment while another process still has it open.
 async function patient(run) {

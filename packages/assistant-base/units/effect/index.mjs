@@ -18,7 +18,7 @@ const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', MultiEdit: 'file_pat
 const COMMAND_TOOLS = ['Bash', 'PowerShell', 'mcp__terminal__run_in_terminal'];
 const HOOK_FAILED = ['error-open', 'timed-out'];
 
-const need = (ok, why) => { if (!ok) throw new Error(why); };
+const need = (ok, why, mark = {}) => { if (!ok) throw Object.assign(new Error(why), mark); };
 const text = v => typeof v === 'string' && v.trim() !== '';
 const texts = v => Array.isArray(v) && v.every(text);
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -46,7 +46,7 @@ function outsideScope(target, paths) {
 }
 
 function checkOwners(owners) {
-  need(record(owners) && owners.version === 1 && Array.isArray(owners.paths), 'owners: the list cannot be read');
+  need(record(owners) && owners.version === 1 && Array.isArray(owners.paths), 'owners: the list cannot be read', { case: 'failed' });
   const seen = new Set();
   for (const one of owners.paths) {
     need(record(one) && text(one.path) && text(one.owner) && text(one.address), 'owners: an entry needs path, owner and address');
@@ -136,7 +136,7 @@ function requestOf(dir, requestId) {
 // ---- permissions and refusals ----
 
 function fitting(step, { permissions, now }) {
-  need(Array.isArray(permissions), 'permissions: the list cannot be read');
+  need(Array.isArray(permissions), 'permissions: the list cannot be read', { case: 'failed' });
   const ids = permissions.filter(record).map(one => one.id);
   need(new Set(ids).size === ids.length, 'permissions: an ID stands twice');
   return permissions.filter(one => record(one) && text(one.id) && text(one.words) && text(one.place) && Array.isArray(one.kinds) && one.kinds.includes(step.kind) &&
@@ -256,7 +256,7 @@ const OPERATIONS = {
 
   report(request, input, { now, events = null }) {
     form(input, []);
-    need(events === null || (Array.isArray(events) && events.every(one => record(one) && isTime(one.time) && text(one.hook) && text(one.decision))), 'events: the log of the hooks cannot be read');
+    need(events === null || (Array.isArray(events) && events.every(one => record(one) && isTime(one.time) && text(one.hook) && text(one.decision))), 'events: the log of the hooks cannot be read', { case: 'failed' });
     const refusals = request.refusals.map(one => ({
       ...seen(one), heldStep: one.step,
       attempts: request.tries.filter(({ refusal }) => refusal === one.effectId).map(({ at, step }) => ({ effectId: step.effectId, at, kind: step.kind, target: step.target, tool: step.tool, text: step.text })),

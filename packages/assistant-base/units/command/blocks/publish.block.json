@@ -43,7 +43,8 @@
      "allowedBy": {
       "type": "string",
       "format": "text",
-      "description": "who allowed this publication, and where that stands"
+      "description": "who allowed this publication, and where that stands",
+      "given": true
      },
      "seen": {
       "type": "object",

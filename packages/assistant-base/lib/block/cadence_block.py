@@ -6,13 +6,15 @@ Scripts that run through `cadence-assistant-base python` find this module by its
   BLOCK = describe(Path(__file__).with_suffix('.block.json'))
   faults = BLOCK.check('resolve', record)
   if faults: sys.exit(BLOCK.stop(BLOCK.refusal('resolve', faults)))
+  sys.exit(BLOCK.run('resolve', main))  # an error that nobody expected comes out in the same form
 """
+import errno
 import json
 import re
 from datetime import datetime
 from pathlib import Path
 
-WORDS = ('$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minItems', 'maxItems', 'items', 'properties', 'required', 'additionalProperties', 'allOf', 'description', 'writeOnly')
+WORDS = ('$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minItems', 'maxItems', 'items', 'properties', 'required', 'additionalProperties', 'allOf', 'description', 'writeOnly', 'given')
 TYPES = ('string', 'integer', 'number', 'boolean', 'object', 'array', 'null')
 GAP = r'\s\u0085\ufeff\u001c-\u001f'
 SHOWN = 100  # more signs of a value are not shown
@@ -21,6 +23,22 @@ KEY_NAME = re.compile('passw|passphrase|secret|token|credential|authorization|ap
 ASSIGNED = re.compile('(?:' + KEY_NAME.pattern + ')[a-z0-9_-]*=[^' + GAP + ']', re.I | re.A)
 PART = re.compile('[^' + GAP + r']*-----BEGIN[\s\S]*|[^' + GAP + ']*(?:[Bb]earer|[Bb]asic) [^' + GAP + ']+|[^' + GAP + ']+')
 INPUT, FILE, NOTHING = '(input)', '(file)', 'nothing'
+# What the caller does next, for each case. The same words as in block.cjs.
+STOP = 'Stop and report the faults if the same field fails twice in the same way, or after three calls.'
+NEXT = {
+    'input': lambda _: f'Correct every field in "faults" at once, only with what is true: "expected" and "example" show the form. A fault of the kind "state" is about what is there, not about the form: look there first. Do not invent a value that you do not have; ask whoever gave you the order. Then call again. {STOP}',
+    'unknown': lambda names: f"Only whoever gave you the order knows {', '.join(names)}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. {STOP}",
+    'failed': lambda again: 'The input is not the fault: leave it as it is. ' + ('If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.' if again else 'Do not call again: a part of the work may be done. Stop and report this answer.'),
+    'protection': lambda _: 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form, and take another way only if these words name one. Report these words.',
+}
+BUSY = ('EBUSY', 'EAGAIN', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'ETXTBSY')  # one more call may pass
+
+
+def answer(error, faults, example=None, case='input', detail=None):
+    """The one answer of every block that did not do its work."""
+    return {'ok': False, 'error': error, 'case': case, 'next': NEXT[case](detail), 'faults': faults, 'example': example}
+
+
 SAFE = 2 ** 53 - 1
 
 
@@ -105,7 +123,7 @@ def _cut(words):
 
 def show(value, schema=None, name=''):
     """What stood there, short enough for an answer. Records and lists are named, not repeated."""
-    if (schema or {}).get('writeOnly'):
+    if (schema or {}).get('writeOnly') and not (value is None or (isinstance(value, str) and not value.strip())):  # that it is empty is no secret
         return '(not shown)'
     kind = _type(value)
     if kind == 'other':
@@ -264,10 +282,21 @@ class Block:
         head = self.name + ('' if op is None else f' {op}')
         if example is None and op is not None:
             example = self.example(op)
-        return {'ok': False, 'error': f"{head}: {_many(len(faults), 'fault', 'faults')}. {words}", 'faults': faults, 'example': example}
+        ask = [one['field'] for one in faults if one['field'] and self._is_given(op, one)]
+        return answer(f"{head}: {_many(len(faults), 'fault', 'faults')}. {words}", faults, example, 'unknown' if ask else 'input', ask)
 
-    def state(self, op, words, field=None, value=None):
-        """What only the block itself can know. `words` is one sentence, `field` the place in the input or None."""
+    def _is_given(self, op, fault):
+        """Whether only whoever gave the order can fill this field."""
+        if not (re.fullmatch(r'nothing|null|"\s*"', fault['found'] or '') or fault['expected'].startswith('the placeholder replaced by ')):
+            return False
+        s = self._real(self.operations.get(op, {}).get('input'))
+        for part in re.findall(r'[^.\[\]]+', fault['field']):
+            s = self._real((s or {}).get('items') if re.fullmatch('[0-9]+', part) else ((s or {}).get('properties') or {}).get(part))
+        return bool(s and s.get('given'))
+
+    def state(self, op, words, field=None, value=None, case='input', again=False):
+        """What only the block itself can know. `words` is one sentence, `field` the place in the input or None.
+        `case`: input, or failed or protection where the block knows that; `again`: whether one more call may help after a failure."""
         found = None if field is None else NOTHING
         if field is not None:
             s, there = self._real(self.operations.get(op, {}).get('input')), True
@@ -282,8 +311,21 @@ class Block:
             if there:
                 found = show(value, s, field)
         words = _say(words)
-        example = self.operations[op].get('example') if op in self.operations else None
-        return {'ok': False, 'error': words, 'faults': [{'field': field, 'kind': 'state', 'found': found, 'expected': words}], 'example': example}
+        example = self.operations[op].get('example') if case == 'input' and op in self.operations else None
+        return answer(words, [{'field': field, 'kind': 'state', 'found': found, 'expected': words}], example, case, again)
+
+    def failed(self, op, error, again=None):
+        """An error that nobody expected. Its own words may hold inner paths or a key, so only its code or its name comes out."""
+        code = errno.errorcode.get(error.errno) if isinstance(error, OSError) else None
+        words = f"{self.name}{'' if op is None else f' {op}'}: the program failed ({code or type(error).__name__})"
+        return self.state(None, words, case='failed', again=code in BUSY if again is None else again)
+
+    def run(self, op, work):
+        """Runs the work of a block and gives its exit code. What it throws comes out as the one answer."""
+        try:
+            return work()
+        except Exception as error:  # noqa: BLE001: every one of them
+            return self.stop(self.failed(op, error))
 
     def template(self, op, known=None):
         """The empty form: each field says what belongs there. What the program knows already is filled in."""

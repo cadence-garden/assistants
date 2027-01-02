@@ -1,6 +1,6 @@
 {
   "name": "@cadence-garden/assistant-base",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "Shared runtime for Cadence assistants: role loader, Base Assistant, general assistant conduct and shared tool roles.",
   "license": "Apache-2.0",
   "engines": {
@@ -26,6 +26,7 @@
     "./hooks/config-rules": "./hooks/config-rules.cjs",
     "./hooks/owner-approval": "./hooks/owner-approval.cjs",
     "./block": "./lib/block/block.cjs",
+    "./block-check": "./lib/block/check.cjs",
     "./python": "./lib/python-runtime.cjs",
     "./one-process": "./lib/one-process.cjs",
     "./same-question": "./lib/same-question.cjs"
@@ -42,6 +43,7 @@
     "toolshed/",
     "units/",
     "package-manifest.json",
+    "blocks.json",
     "LICENSE",
     "NOTICE"
   ],

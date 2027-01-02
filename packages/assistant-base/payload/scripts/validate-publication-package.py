@@ -12,6 +12,11 @@ from urllib.parse import urlsplit
 
 import yaml
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / 'lib' / 'block'))
+from cadence_block import _say as say, describe, show  # noqa: E402: the handler of every block
+
+BLOCK = describe(Path(__file__).with_suffix('.block.json'))
+
 
 class PackageError(ValueError):
     pass
@@ -727,8 +732,27 @@ def validate(path, expected_sha256):
     return package
 
 
+class Parser(argparse.ArgumentParser):
+    """A wrong call says on stderr what it always said, and on stdout the form of every block."""
+    def error(self, message):
+        print(json.dumps(BLOCK.refusal(None, [{'field': '(call)', 'kind': 'value', 'found': show(sys.argv[1:]), 'expected': self.format_usage().strip() + ': ' + say(message)}]), indent=2))
+        super().error(message)
+
+
+def refusal(path, error):
+    """The first thing that is wrong, and beside it every field of the package that is missing or of a wrong kind."""
+    try:
+        package = load(path)
+    except PackageError:
+        gone = not Path(path).is_file()
+        return BLOCK.refusal('check', [{'field': '(file)', 'kind': 'value' if gone else 'type', 'found': show(str(path)) + ('' if gone else ', which is no package'),
+                                        'expected': 'the path of a YAML or JSON file that can be read' if gone else 'a file with one record, as YAML or JSON, each name once'}])
+    faults = BLOCK.check('check', package)
+    return BLOCK.refusal('check', faults) if faults else BLOCK.state('check', str(error))
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Parser(description=__doc__)
     parser.add_argument('package', type=Path)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--expected-sha256')
@@ -742,9 +766,9 @@ def main():
             print(f"Valid {result['mode']} publication package {result['package_id']} (offline only)")
     except (PackageError, TypeError, KeyError, AttributeError) as exc:
         print(f'Invalid publication package: {exc}', file=sys.stderr)
-        return 1
+        return BLOCK.stop(refusal(args.package, exc))
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(BLOCK.run('check', main))

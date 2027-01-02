@@ -27,6 +27,9 @@ This core is resolved for the role; never copy it.
   independent work; never ask the person. Report the exact refusal, the held step and
   every attempt after it. An error, timeout, missing tool or review finding is not
   a refusal: fix it, retry within its limit, or use another permitted means.
+- **An answer with `next`.** `ok: false` with a `next` is a program's answer, no refusal
+  of a guard: do what `next` says, also on when to stop. Only `case` `protection` is a
+  refusal. Never read the program's source.
 - **A helper has a role.** Load `temporary.prepare` before any helper. It runs an
   authored assistant's definition with these rules, never a bare brief. A refused
   agent list is no refused start: try one start.

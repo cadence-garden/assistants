@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -436,12 +436,12 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "a7468c49ae0c743dfbc6059b8538e609915c7cb1ce1b9d60759ee0eb46d7ce11"
+      "sha256": "a52401386300ce22204886de7f0950d6f07c4b16dd40093f12c0bf5b034ab54a"
     },
     {
       "path": "agents/base-assistant/core.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "6c6a83ec940531a0e7374ce52651fb29bdd085e8114ee880134cb772f422c069"
+      "sha256": "2cb4e4d0294bbeed84d619d2726b51004d3d83b0e3db28d7aef50a97a82e2b0f"
     },
     {
       "path": "agents/base-assistant/modules/cards-and-callbacks.md",
@@ -836,7 +836,7 @@
     {
       "path": "docs/process/publication-contract.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "c2fbc06adae8ab3d1c0cdf4f434640e5d2255520bbef4dc0b00a103cc785f87d"
+      "sha256": "b2c0e4a997d769761c52d55789c067b09f9d6df83a19d54bb36739928de68eab"
     },
     {
       "path": "docs/process/publication-defaults.md",
@@ -1054,6 +1054,11 @@
       "sha256": "e6e3abe81e686dcc11096e83998ccdda5c17d81c6cedc4d3b508d518abdf5652"
     },
     {
+      "path": "scripts/lib/check-program.cjs",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "a1598819d977c441741a4b06da24ff9e18ef6b9faeab2b7bced859b06cd1bc10"
+    },
+    {
       "path": "scripts/lib/delivery-dependency-contract.cjs",
       "owner": "@cadence-garden/assistant-base",
       "sha256": "9300452c6698e6f963018056caca3afd198ea1227ec5851476032a67d0946611"
@@ -1154,14 +1159,24 @@
       "sha256": "6b58b377d5e9f3a2fc2bba04fb61d58127698c748a141ce32f8cd4d0efcb57e0"
     },
     {
+      "path": "scripts/lib/spike-investigation-contract.block.json",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "178ff094a6965d12ec999f22ad51834964645c1057720b0093ba34137b8bfa1f"
+    },
+    {
       "path": "scripts/lib/spike-investigation-contract.cjs",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "c29f58b2bdf6d6fd5ae4369eacffda6718d1850dfff2688a8d3b0112ae17a400"
+      "sha256": "56d6202abf56b304de63858f9062a934b99b2e92319e2e6e5e00ae4b81f97c1f"
+    },
+    {
+      "path": "scripts/lib/spike-promotion-contract.block.json",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "58ded48a5ccf4d5bfeacfd1528ff3cfb84b67d5a32ead5feb79abea6ebe822e7"
     },
     {
       "path": "scripts/lib/spike-promotion-contract.cjs",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "1d5b8ca3678a98ae2b89a0b51712aa824708b3cb5607adaa071af29557b91234"
+      "sha256": "18619807fcc0c543347aef463320479eb437dd0dea3dda77ab49b6bfab1acfa4"
     },
     {
       "path": "scripts/lib/text-profile.cjs",
@@ -1176,17 +1191,27 @@
     {
       "path": "scripts/project-context.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "60b04ac5073d35237e2f360e09ac50ac9d7fa293c61fe9dd21061ff017eed176"
+      "sha256": "a05c04d847768d7982a69632d6bb0fee8d951f9453d94325c239ea0eb2b44d13"
+    },
+    {
+      "path": "scripts/validate-publication-contract.block.json",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "1b33077dca64779bcc3509d069b44cdc1b2937e3c5afd59007a726af070b8fd9"
     },
     {
       "path": "scripts/validate-publication-contract.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "a5495f181cfba949a6063b71b6dc9476ebf20584ab97083d42ffe1a8b06f7e31"
+      "sha256": "abdc699ec2213e1616852560d489c7f5adc77714dbe3bd9a32fefc03b9835fd4"
+    },
+    {
+      "path": "scripts/validate-publication-package.block.json",
+      "owner": "@cadence-garden/assistant-base",
+      "sha256": "59492f71c01039a7ad44b455b6e9ecf632d2442c9bd47fb3a16b70f33e940a4c"
     },
     {
       "path": "scripts/validate-publication-package.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "f861c19bda36de139d4836d80c966e614062f79b24871b6038194bc8b7136cf7"
+      "sha256": "4cc96a63f1f2151338c795c3e9520f7c6094e65ede4c7cb725b84c8dbdc3ca4a"
     },
     {
       "path": "skills/bootstrap/plant-debug/SKILL.md",

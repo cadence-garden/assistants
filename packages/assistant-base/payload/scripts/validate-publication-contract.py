@@ -18,6 +18,11 @@ import sys
 
 import yaml
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / 'lib' / 'block'))
+from cadence_block import describe, show  # noqa: E402: the handler of every block
+
+BLOCK = describe(Path(__file__).with_suffix('.block.json'))
+
 MARKER = re.compile(r'\{\{media:([^{}\s]*)\}\}')
 MEDIA_ID = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
 BINDING_ID = re.compile(r'[a-z0-9][a-z0-9._-]*\Z')
@@ -444,20 +449,79 @@ def validate_binding(binding):
     return {'ok': True, 'id': binding['id'], 'status': binding['status'], 'audience': audience}
 
 
+def expected_at(name, field):
+    """What the schema says about a place, in words; None where it says nothing."""
+    root = node = load_schema(name)
+    for part in re.findall(r'[^.\[\]]+', field):
+        while '$ref' in node:
+            node = resolve_ref(root, node['$ref'])
+        node = node.get('items') if part.isdigit() and 'items' in node else node.get('properties', {}).get(part)
+        if not isinstance(node, dict):
+            return None
+    while '$ref' in node:
+        node = resolve_ref(root, node['$ref'])
+    kinds = node.get('type')
+    return node.get('description') or (' or '.join(kinds) if isinstance(kinds, list) else kinds)
+
+
+def refusal(operation, document, errors):
+    """The errors in the one form of every block. `errors` stays beside it for whoever reads that list."""
+    faults = BLOCK.check(operation, document)
+    asked = {one['field'] for one in faults}
+    schema = {'request': 'publication-request.schema.json', 'binding': 'publisher-binding.schema.json'}[operation]
+    for error in errors:
+        detail = error['detail']
+        names = detail.removeprefix('missing ').split(', ') if detail.startswith('missing ') else []
+        if names and all(one in asked for one in names):
+            continue
+        wrong = re.fullmatch(r'schema: ' + operation + r'(?:\.(\S+))? ((?:is|must|matches|needs|does not|key) .*)', detail)
+        if not wrong:
+            # A contract rule: its first word is the place, as far as the document has it.
+            place = detail.split(' ')[0]
+            if place in {one['field'] for one in faults}:
+                continue  # the schema has said it already
+            place = place if place.split('.')[0].split('[')[0] in document else None
+            one = BLOCK.state(operation, detail, place, document)['faults'][0]
+            faults.append(one if place else {**one, 'field': '(input)', 'found': show(document)})
+            continue
+        field, words = wrong.group(1), wrong.group(2)
+        if field in asked:
+            continue
+        kind = 'missing' if words == 'is required' else 'unknown' if words == 'is not a known field' else 'value'
+        says = expected_at(schema, field) if field and kind == 'missing' else None
+        words = says or {'is required': 'a value', 'is not a known field': 'no such field'}.get(words, words.removeprefix('must be ').replace('does not match', 'a text that matches'))
+        faults.append({**BLOCK.state(operation, words, field, document)['faults'][0], 'field': field or '(input)', 'kind': kind})
+    return {**BLOCK.refusal(operation, faults), 'errors': errors}
+
+
 def main(argv):
     if len(argv) != 3 or argv[1] not in {'request', 'binding'}:
         print(__doc__.strip(), file=sys.stderr)
+        right = 'two words: request or binding, and the path of a JSON or YAML file'
+        print(json.dumps(BLOCK.refusal(None, [{'field': '(call)', 'kind': 'value', 'found': show(argv[1:]), 'expected': right}]), indent=2))
         return 2
-    path = Path(argv[2])
+    path, document = Path(argv[2]), {}
     try:
-        document = load(path)
+        try:
+            document = load(path)
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            if isinstance(error, ContractError):  # readable, but no record
+                fault = {'field': '(file)', 'kind': 'type', 'found': show(str(path)) + ', which holds no record', 'expected': 'a file with one record, as JSON or YAML'}
+                return BLOCK.stop({**BLOCK.refusal(argv[1], [fault]), 'errors': error.errors})
+            gone = isinstance(error, OSError)
+            fault = {'field': '(file)', 'kind': 'value' if gone else 'type', 'found': show(str(path)) + ('' if gone else ', which is neither JSON nor YAML'),
+                     'expected': 'the path of a JSON or YAML file that can be read' if gone else 'a file with one record, as JSON or YAML'}
+            return BLOCK.stop({**BLOCK.refusal(argv[1], [fault]), 'errors': [{'code': 'malformed', 'detail': 'the file cannot be read as JSON or YAML'}]})
         result = validate_request(document, path.resolve().parent) if argv[1] == 'request' else validate_binding(document)
     except ContractError as error:
-        print(json.dumps({'ok': False, 'errors': error.errors}, indent=2))
-        return 1
+        return BLOCK.stop(refusal(argv[1], document, error.errors))
+    except (TypeError, AttributeError, KeyError):  # a value of a wrong kind stopped a rule: the schema names it
+        schema = {'request': 'publication-request.schema.json', 'binding': 'publisher-binding.schema.json'}[argv[1]]
+        errors = validate_schema(document, schema, argv[1]) or [{'code': 'malformed', 'detail': 'a value has a wrong type'}]
+        return BLOCK.stop(refusal(argv[1], document, errors))
     print(json.dumps(result, indent=2))
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    sys.exit(BLOCK.run(sys.argv[1] if len(sys.argv) > 1 else None, lambda: main(sys.argv)))

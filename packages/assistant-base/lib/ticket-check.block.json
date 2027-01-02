@@ -1,0 +1,36 @@
+{
+ "block": "ticket-check",
+ "operations": {
+  "check": {
+   "about": "Checks a filled card, a JSON file, against the table \"Request\" of its ticket.md.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+     "allowed_paths": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "description": "a path inside the project, without .."
+      },
+      "description": "a list of the paths that the work may write to"
+     },
+     "outputs": {
+      "type": "array",
+      "description": "a list of the paths that the work will write; empty for a card that only reads"
+     }
+    }
+   },
+   "example": {
+    "request_id": "example-card",
+    "goal": "What is true when the work is done",
+    "outputs": [
+     "docs/example.md"
+    ],
+    "allowed_paths": [
+     "docs/"
+    ]
+   }
+  }
+ }
+}

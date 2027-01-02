@@ -182,11 +182,4 @@ async function runPromotion({ plan, approval, researchReviewed, currentResearchR
   return { ...state, closure };
 }
 module.exports = { planDigest, planError, promotionGate, reconcileAction, closureGate, runPromotion };
-if (require.main === module) {
-  try {
-    const request = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-    const checks = { planDigest, promotionGate, reconcileAction, closureGate };
-    if (!Object.hasOwn(checks, request.check)) throw new Error('Unknown check');
-    process.stdout.write(JSON.stringify(checks[request.check](request.input)) + '\n');
-  } catch (e) { process.stderr.write(e.message + '\n'); process.exitCode = 1; }
-}
+if (require.main === module) require('./check-program.cjs').runChecks(__filename, { planDigest, promotionGate, reconcileAction, closureGate });

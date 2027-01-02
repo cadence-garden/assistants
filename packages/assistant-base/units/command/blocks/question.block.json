@@ -246,7 +246,7 @@
    "input": {
     "type": "object",
     "required": [ "requestId", "words" ],
-    "properties": { "requestId": { "type": "string", "format": "id" }, "words": { "type": "string", "format": "text", "description": "the person's own words, whole and unchanged" } }
+    "properties": { "requestId": { "type": "string", "format": "id" }, "words": { "type": "string", "format": "text", "description": "the person's own words, whole and unchanged", "given": true } }
    },
    "example": { "requestId": "price-date", "words": "On the first of March." }
   },

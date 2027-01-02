@@ -1,0 +1,37 @@
+{
+ "block": "spike-investigation-contract",
+ "operations": {
+  "check": {
+   "about": "Decides the next step of an investigation; the record comes on stdin.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "check",
+     "input"
+    ],
+    "properties": {
+     "check": {
+      "enum": [
+       "researchRoute",
+       "researchRecord",
+       "pocGate"
+      ]
+     },
+     "input": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with what the check needs: for researchRoute an assignment with context (functional or infrastructure), functionalUI and designRelevant (true or false; functionalUI is false for infrastructure); for researchRecord the spikeId and, where wanted, a choice (document, spike-comments or task-comments); for pocGate spikeId, inputRevision and decision"
+     }
+    }
+   },
+   "example": {
+    "check": "researchRecord",
+    "input": {
+     "spikeId": "spike-1",
+     "choice": "spike-comments"
+    }
+   }
+  }
+ }
+}

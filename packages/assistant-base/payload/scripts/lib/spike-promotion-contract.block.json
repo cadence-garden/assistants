@@ -1,0 +1,38 @@
+{
+ "block": "spike-promotion-contract",
+ "operations": {
+  "check": {
+   "about": "Decides the next step after an investigation; the record comes on stdin.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "check",
+     "input"
+    ],
+    "properties": {
+     "check": {
+      "enum": [
+       "planDigest",
+       "promotionGate",
+       "reconcileAction",
+       "closureGate"
+      ]
+     },
+     "input": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with what the check needs: for planDigest the plan itself; for the others plan, approval and currentResearchRevision, for reconcileAction also actionId and observation"
+     }
+    }
+   },
+   "example": {
+    "check": "planDigest",
+    "input": {
+     "spikeId": "spike-1",
+     "researchRevision": "1"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,172 @@
+{
+ "block": "validate-publication-contract",
+ "operations": {
+  "request": {
+   "about": "Checks a publication request, a JSON or YAML file, with the files that it names.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "schema",
+     "request_id",
+     "requester",
+     "authority_ref",
+     "intent",
+     "target",
+     "content",
+     "media",
+     "format"
+    ],
+    "properties": {
+     "schema": {
+      "const": "cadence-publication-request-v1"
+     },
+     "request_id": {
+      "type": "string",
+      "description": "an ID of this request"
+     },
+     "requester": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record that says who asks"
+     },
+     "authority_ref": {
+      "type": "string",
+      "description": "where the permission stands",
+      "given": true
+     },
+     "intent": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with the action"
+     },
+     "target": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with exactly one of binding or describe"
+     },
+     "content": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with path, sha256 and content_type of the text"
+     },
+     "media": {
+      "type": "array",
+      "description": "a list of the files in the text, which may be empty"
+     },
+     "format": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with exactly one source of the form"
+     }
+    }
+   },
+   "example": {
+    "schema": "cadence-publication-request-v1",
+    "request_id": "pub-example",
+    "requester": {
+     "role": "gardener",
+     "run_id": "run-1"
+    },
+    "authority_ref": "order 12 of the owner",
+    "intent": {
+     "action": "update"
+    },
+    "target": {
+     "binding": "example-notes"
+    },
+    "content": {
+     "path": "text.md",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "content_type": "text/markdown"
+    },
+    "media": [],
+    "format": {
+     "inline": "Markdown, short"
+    }
+   }
+  },
+  "binding": {
+   "about": "Checks the record of a target, a YAML or JSON file.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "schema",
+     "id",
+     "target",
+     "method",
+     "format",
+     "status",
+     "learned_from",
+     "evidence"
+    ],
+    "properties": {
+     "schema": {
+      "const": "cadence-publisher-binding-v1"
+     },
+     "id": {
+      "type": "string",
+      "description": "an ID: small letters, digits, dots, hyphens and underscores"
+     },
+     "target": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with kind and destination"
+     },
+     "method": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with interface, operations and verify"
+     },
+     "format": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with markup and media"
+     },
+     "status": {
+      "enum": [
+       "verified",
+       "carried",
+       "unverified"
+      ]
+     },
+     "learned_from": {
+      "enum": [
+       "requester",
+       "gardener",
+       "user",
+       "migration"
+      ]
+     },
+     "evidence": {
+      "type": "array",
+      "description": "a list of what proves it, which may be empty while the status is unverified"
+     }
+    }
+   },
+   "example": {
+    "schema": "cadence-publisher-binding-v1",
+    "id": "example-notes",
+    "target": {
+     "kind": "page",
+     "destination": "https://example.com/notes"
+    },
+    "method": {
+     "interface": "cli",
+     "operations": {
+      "update": "notes update <page>"
+     },
+     "verify": "notes get <page>"
+    },
+    "format": {
+     "markup": "markdown",
+     "media": "unsupported"
+    },
+    "status": "unverified",
+    "learned_from": "requester",
+    "evidence": []
+   }
+  }
+ }
+}
