@@ -327,7 +327,7 @@
   "unknown": "Only whoever gave you the order knows {fields}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. Stop and report the faults if the same field fails twice in the same way, or after three calls.",
   "again": "The input is not the fault: leave it as it is. If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.",
   "failed": "The input is not the fault: leave it as it is. Do not call again: a part of the work may be done. Stop and report this answer.",
-  "protection": "This is forbidden, not a mistake in the call. The step ends: do not try it in another form or by another way. Report these words."
+  "protection": "This is forbidden, not a mistake in the call. The step ends: do not try it in another form, and take another way only if these words name one. Report these words."
  },
  "receiver": [
   {"name":"a given field is missing","input":{"kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":["id"]},

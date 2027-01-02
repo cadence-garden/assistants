@@ -6,7 +6,8 @@
 // `language` is node, python or shell. `call` holds the words after the program, `<stdin>` if the input comes there;
 // `calls` has other words for single operations.
 // `others` names every other program of the package, or a folder, with the reason why it is no block.
-// Only wrong inputs are sent, in an empty temporary folder (or `cwd`), so no block gets to its work.
+// Only wrong inputs are sent, in an empty temporary folder (or `cwd`), so no block gets to its work. The input lies in
+// that folder and is named from there: some programs take only a file of their own project.
 //   const {checkBlocks} = require('@cadence-garden/assistant-base/block-check');
 //   checkBlocks('<package folder>')  ->  {ok, checked: [...], faults: [{program, says}]}
 // The same in a shell: cadence-assistant-base block verify <package folder>
@@ -58,7 +59,7 @@ function checkBlocks(folder, {cwd = null} = {}) {
     if (typeof why !== 'string' || !why.trim()) wrong(one, 'needs the reason why it is no block');
     if (!fs.existsSync(path.join(root, one))) wrong(one, 'is named in blocks.json and does not exist');
   }
-  const dir = cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-blocks-')), files = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-blocks-input-'));
+  const dir = cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-blocks-')), file = `cadence-block-input-${process.pid}.json`, input = path.join(dir, file);
   try {
     for (const {program, language, description, call = [], calls = {}} of blocks) {
       let block;
@@ -71,9 +72,8 @@ function checkBlocks(folder, {cwd = null} = {}) {
         if (!words.some(one => PLACES.includes(one))) { wrong(name, 'its call has no place for <input>'); continue; }
         const empty = block.check(operation, {});
         for (const [says, text, needed] of [['a file that is no JSON', '{', []], ...(empty.length ? [['an empty record', '{}', empty]] : [])]) {
-          const input = path.join(files, 'input.json');
           fs.writeFileSync(input, text);
-          const [command, ...args] = [...START[language](path.join(root, program)), ...words.filter(one => one !== '<stdin>').map(one => one.replace('<operation>', operation).replace('<input>', input))];
+          const [command, ...args] = [...START[language](path.join(root, program)), ...words.filter(one => one !== '<stdin>').map(one => one.replace('<operation>', operation).replace('<input>', file))];
           const {status, stdout, error} = spawnSync(command, args, {cwd: dir, input: words.includes('<stdin>') ? text : '', encoding: 'utf8', windowsHide: true, timeout: 60_000});
           if (error) { wrong(name, `cannot be started: ${error.code}`); break; }
           let answer = null;
@@ -87,7 +87,7 @@ function checkBlocks(folder, {cwd = null} = {}) {
       }
     }
   } finally {
-    fs.rmSync(files, {recursive: true, force: true});
+    fs.rmSync(input, {force: true});
     if (cwd === null) fs.rmSync(dir, {recursive: true, force: true});
   }
   return {ok: faults.length === 0, checked, faults};

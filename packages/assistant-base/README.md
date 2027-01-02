@@ -168,7 +168,7 @@ A package names its programs in `blocks.json`, at its root:
 - `language` is `node`, `python` or `shell`. `call` holds the words after the program; write `<stdin>` in place of `<input>` when the input comes there. `calls` gives other words for single operations.
 - `others` names every other program, or a folder, with the reason why it is no block.
 
-`cadence-assistant-base block verify <package folder>` ends with exit code 1 when a program stands in neither list, when the example of a description does not pass, or when a block answers a broken file or an empty record in another form. In a test: `require('@cadence-garden/assistant-base/block-check').checkBlocks(<folder>, { cwd })` gives `{ ok, checked, faults }`. Only wrong inputs are sent, in an empty temporary folder or in `cwd`. Programs are found by a command in `package.json`, by `.sh` and `.ps1`, by `#!`, and by the usual line that starts a file as a program; folders named `tests` are left out.
+`cadence-assistant-base block verify <package folder>` ends with exit code 1 when a program stands in neither list, when the example of a description does not pass, or when a block answers a broken file or an empty record in another form. In a test: `require('@cadence-garden/assistant-base/block-check').checkBlocks(<folder>, { cwd })` gives `{ ok, checked, faults }`. Only wrong inputs are sent, as a file in an empty temporary folder or in `cwd`, named from there. Programs are found by a command in `package.json`, by `.sh` and `.ps1`, by `#!`, and by the usual line that starts a file as a program; folders named `tests` are left out.
 
 ## Communication hooks
 

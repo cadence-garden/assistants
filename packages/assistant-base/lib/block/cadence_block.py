@@ -29,7 +29,7 @@ NEXT = {
     'input': lambda _: f'Correct every field in "faults" at once, only with what is true: "expected" and "example" show the form. A fault of the kind "state" is about what is there, not about the form: look there first. Do not invent a value that you do not have; ask whoever gave you the order. Then call again. {STOP}',
     'unknown': lambda names: f"Only whoever gave you the order knows {', '.join(names)}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. {STOP}",
     'failed': lambda again: 'The input is not the fault: leave it as it is. ' + ('If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.' if again else 'Do not call again: a part of the work may be done. Stop and report this answer.'),
-    'protection': lambda _: 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form or by another way. Report these words.',
+    'protection': lambda _: 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form, and take another way only if these words name one. Report these words.',
 }
 BUSY = ('EBUSY', 'EAGAIN', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'ETXTBSY')  # one more call may pass
 

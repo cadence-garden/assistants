@@ -48,7 +48,7 @@ const NEXT = {
   input: () => `Correct every field in "faults" at once, only with what is true: "expected" and "example" show the form. A fault of the kind "state" is about what is there, not about the form: look there first. Do not invent a value that you do not have; ask whoever gave you the order. Then call again. ${STOP}`,
   unknown: names => `Only whoever gave you the order knows ${names.join(', ')}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. ${STOP}`,
   failed: again => 'The input is not the fault: leave it as it is. ' + (again ? 'If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.' : 'Do not call again: a part of the work may be done. Stop and report this answer.'),
-  protection: () => 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form or by another way. Report these words.',
+  protection: () => 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form, and take another way only if these words name one. Report these words.',
 };
 const CASES = Object.keys(NEXT);
 // The one answer of every block that did not do its work.
