@@ -358,6 +358,23 @@
     }
    }
   },
+  "looked": {
+   "about": "Says that you have looked at the target after `done`. Only then the ticket comes off.",
+   "input": {
+    "type": "object",
+    "required": [ "requestId", "at", "found" ],
+    "properties": {
+     "requestId": { "type": "string", "format": "id" },
+     "at": { "type": "string", "format": "time" },
+     "found": { "type": "string", "format": "text" }
+    }
+   },
+   "example": {
+    "requestId": "answer-12",
+    "at": "2026-12-31T10:20:00.000Z",
+    "found": "the answer stands below the question, with its link"
+   }
+  },
   "withdraw": {
    "about": "Takes a request back.",
    "input": {

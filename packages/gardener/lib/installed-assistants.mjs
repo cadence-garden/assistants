@@ -6,6 +6,8 @@ import {createRequire} from 'node:module';
 import {ASSISTANT_BASE_PLANT,GARDENER,NAME,layerRoot,loadInstalledPlant,projectMode} from './plant-package.mjs';
 import {ownRoleIds} from './role.mjs';
 
+const SCOPE=GARDENER.slice(0,GARDENER.indexOf('/')+1); // of a package that is not there only its name is known
+
 const BASE_ROLE='base-assistant';
 // With a byte order mark in front, as npm and Node read it too.
 const json=file=>{try{const value=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));return value&&typeof value==='object'?value:null;}catch{return null;}};
@@ -19,6 +21,7 @@ function candidates(root,plant){
  const unread=(name,folder,file)=>[{name,folder,ids:[],unread:file}];
  return named.filter(name=>NAME.test(name)&&![GARDENER,ASSISTANT_BASE_PLANT,plant,project.name].includes(name)).sort().flatMap(name=>{
   const folder=path.join(root,'node_modules',...name.split('/')),pkg=json(path.join(folder,'package.json'));
+  if(!fs.existsSync(folder))return name.startsWith(SCOPE)?unread(name,folder,'missing'):[];
   if(broken(path.join(folder,'package.json')))return unread(name,folder,'package.json');
   if(pkg?.name!==name||(pkg.peerDependencies?.[ASSISTANT_BASE_PLANT]??pkg.dependencies?.[ASSISTANT_BASE_PLANT])===undefined)return [];
   if(outside(realRoot,fs.realpathSync(folder)))return [];
@@ -28,11 +31,11 @@ function candidates(root,plant){
  });
 }
 
-const unreadMessage=({name,unread})=>`The package ${name} ${unread==='package.json'?'cannot be checked for assistants':'is not used'}: its ${unread} cannot be read. Install it again.`;
+const unreadMessage=({name,unread})=>unread==='missing'?`The package ${name} stands in package.json but is not installed. Run npm install.`:`The package ${name} ${unread==='package.json'?'cannot be checked for assistants':'is not used'}: its ${unread} cannot be read. Install it again.`;
 // Why a role is unknown: a package that cannot be read may be the one that has it.
 export function unknownRole(root,roleId,otherwise='Unknown role: '+roleId){
  let unread=[];try{unread=candidates(root,projectMode(root).plant).filter(p=>p.unread);}catch{/* the fault of the project is named elsewhere */}
- return unread.length?`Unknown role: ${roleId}. It may be in a package that cannot be read. ${unread.map(unreadMessage).join(' ')}`:otherwise;
+ return unread.length?`Unknown role: ${roleId}. It may be in a package that ${unread.some(p=>p.unread==='missing')?'is missing or ':''}cannot be read. ${unread.map(unreadMessage).join(' ')}`:otherwise;
 }
 
 // `assistants`: {id, package, version, role, plant}, by ID. `refused`: {package, ids, message, theirs} for each package or role that is not used.

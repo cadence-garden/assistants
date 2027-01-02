@@ -602,3 +602,23 @@ test('no command changes a file of the project or of a package, sound or damaged
     assert.deepEqual(snapshot(g.root), before);
   }
 });
+
+test('a package that package.json names and that is not installed is named, if something says that it brings assistants', {skip}, t => {
+  const g = garden(t, [TESTER]), at = path.join(g.root, 'package.json'), before = json(at), name = '@cadence-garden/teapot';
+  const declare = dependencies => put(g.root, 'package.json', {...before, dependencies: {...before.dependencies, ...dependencies}});
+  const named = j => JSON.stringify([j.refused ?? [], j.not_used ?? []]);
+  declare({[name]: '1.0.0', 'left-over': '1.0.0', '@elsewhere/kettle': '1.0.0'});
+  const j = works(g.run('roles'));
+  assert.ok(named(j).includes(name) && /not installed/i.test(named(j)), named(j));
+  for (const other of ['left-over', '@elsewhere/kettle']) assert.ok(!JSON.stringify(j).includes(other), `${other} stays silent`);
+  assert.deepEqual(shown(j), ['tester'], 'the others work');
+  const no = refused(g.run('role', 'teapot'));
+  assert.match(no.error, /not installed/i);
+  assert.ok(no.error.includes(name), no.error);
+  works(g.run('role', 'tester'));
+  // With nothing but silent ones missing, both answers are the ones of before.
+  put(g.root, 'package.json', before);
+  const plain = [g.run('roles').j, g.run('role', 'teapot').j];
+  declare({'left-over': '1.0.0'});
+  assert.deepEqual([g.run('roles').j, g.run('role', 'teapot').j], plain);
+});

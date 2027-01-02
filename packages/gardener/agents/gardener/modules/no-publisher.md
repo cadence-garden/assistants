@@ -48,7 +48,7 @@ offer, and the one that names the writer. Run `npx cadence-gardener …`:
    question, unchanged, as the last thing. Only the bare word yes counts, on the button or
    typed. A hook takes it up: no assistant writes this setting.
 7. `hooks status` must name the folder now; if not, say so. Then `hooks install --yes` once
-   more, for that folder.
+   more, for that folder. If the answer has `kept`, tell the person which settings stayed.
 8. Start the Publisher as a chat of its own in that folder, or ask the person to open it. A
    helper of your own chat is not the writer.
 

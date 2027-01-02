@@ -30,10 +30,12 @@ you have none, save it first, as [Ask a question](question-ask.md) shows. `--tem
  "next": "close the task"}
 ```
 
-- Send the text in `send` to the address in `to` as it stands. `status` prints it again.
+- Send the text in `send` to the address in `to` as it stands. `status` prints it again, for the
+  writer that the settings name at that moment: always send the newest text.
 - For a push or a merge, `text` is a short note of what goes out, `commit` is the commit, and
-  `seen` names the commit that stands there now. The result then explains in `differs` that
-  no text was sent.
+  `seen` names the commit that stands there now. No text is sent, so both sums of the result,
+  `sent_sha256` and `readback.sha256`, are the one in `commitSha256`: that of the full commit
+  ID. If another commit stands there, as after some merges, the writer explains it in `differs`.
 - `format`: `{"template"}` where the target has one, or the rules as `{"inline"}`.
 - A picture stands in the text as `{{media:<id>}}` and in `media`.
 - **`held`:** nobody can write outside yet. Nothing was sent; say so, and what is missing.
@@ -47,11 +49,12 @@ its own words, put only what it said into the form. What it did not say stays ou
 a reading of what stands there now it is `uncertain`, not `done`. If it does not name the sum
 of the request, ask for it; never copy it from your own record.
 
-- `done`, `not-done`: the ticket is off; go on with `next`, or mend the reason. After
-  `done` look once yourself whether it serves its purpose. `not-done` only if the writer says
+- `done`: look once yourself whether it serves its purpose, and say so with `publish looked`
+  (`requestId`, `at`, `found`). That takes the ticket off; then go on with `next`.
+- `not-done`: the ticket is off; mend the reason. Only if the writer says
   that certainly nothing went out; a plain "failed" is `uncertain`.
-- `partial`, `uncertain`: the ticket stays. **Never send it a second time**; the writer
-  reads what stands there.
+- `partial`, `uncertain`: the ticket stays. **Never ask for it a second time**; the text in
+  `send` now asks the writer only to look.
 - `question`: answer on the same ticket. Another text is another request.
 
 `withdraw` with `{"requestId", "reason"}` takes it back. If it was sent, it may have gone

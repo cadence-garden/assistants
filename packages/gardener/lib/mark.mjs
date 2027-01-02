@@ -3,17 +3,25 @@
 // - `red_reason` on a card says who decides: a word (only the person), null (the one above may), or nothing (not said).
 // - The mark belongs to the matter (item, area, question) and to all that is linked to it, not to one card.
 // - A mark stays for good. No answer, no close and no later card takes it away.
+import {createRequire} from 'node:module';
 import {sameContent} from './known-key.mjs';
+// What counts as the same matter and the same question stands in Assistant Base, once for all programs.
+let rules=null;
+const shared=()=>{
+ if(!rules)try{rules=createRequire(import.meta.url)('@cadence-garden/assistant-base/same-question');}
+ catch(error){throw Error(`The installed Assistant Base has no rule for "the same question", so nothing was compared and nothing saved. Install the version that this Gardener takes: npm install @cadence-garden/assistant-base@latest. (${error.code??error.message})`);}
+ return rules;
+};
 const text=v=>typeof v==='string'&&v.trim().length>0;
 const time=v=>{const t=typeof v==='string'?Date.parse(v):NaN;return Number.isNaN(t)?null:t;};
 export const RED_REASONS=Object.freeze(['merge','release','security','protection','deletion','irreversible','external','money','authority']);
 export const isWord=v=>RED_REASONS.includes(v);
-export const plainWords=v=>String(v??'').toLowerCase().replace(/\s+/g,' ').trim();
+export const plainWords=v=>shared().plainWords(v);
 
 // What makes a question the one it is, beside its ID. `askDiffers`: what a card says in other words than a saved one;
 // what it leaves out does not count. Two saved cards with one ID are one question only where one of them only repeats the other.
 const given=v=>v!==undefined&&v!==null&&v!=='';
-export const askDiffers=(saved,now)=>['question','options','recommendation'].filter(k=>given(now?.[k])&&(k==='question'?plainWords(saved?.[k])!==plainWords(now[k]):!sameContent(saved?.[k],now[k])));
+export const askDiffers=(saved,now)=>['question','options','recommendation'].filter(k=>given(now?.[k])&&!shared().sameText(saved?.[k],now[k]));
 export const sameAsk=(a,b)=>Boolean(a.id)&&a.id===b.id&&(!askDiffers(a.card,b.card).length||!askDiffers(b.card,a.card).length);
 
 // What the Gardener that holds a card says about it. It never comes from the other side. The first two mean nothing
@@ -27,7 +35,9 @@ export const itemOf=(record,entry,card)=>{
  const own=entry?.wrappedFromV1||card.origin?.step==='verify-and-accept'&&card.origin.run===record?.requestId&&!text(record?.ticket?.item);
  return !own&&text(card.origin?.item)?card.origin.item:record?.requestId;
 };
-export const matterOf=(record,entry,card=entry.questionCard)=>JSON.stringify([itemOf(record,entry,card),card.area,card.question].map(plainWords));
+export const matterOf=(record,entry,card=entry.questionCard)=>shared().matterKey({item:itemOf(record,entry,card),area:card.area,question:card.question});
+// Two questions with IDs of their own: whether an answer to one may close the other. `a`, `b`: {record, entry, card}.
+export const sameOffer=(a,b)=>{const [x,y]=[a,b].map(({record,entry,card})=>({...card,item:itemOf(record,entry,card)}));return shared().sameQuestion(x,y);};
 
 const irreversible=card=>card.recommendation?.reversible===false;
 const askedRed=card=>{const e=card.human_escalation;return Boolean(e)&&typeof e==='object'&&(e.level==='red'||e.level===undefined||e.level===null||e.level==='');};

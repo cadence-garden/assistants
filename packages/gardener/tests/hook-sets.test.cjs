@@ -209,15 +209,15 @@ test('an older entry is found by the record; a hook in both forms is named as tw
   assert.strictEqual(written.length, 1); assert.strictEqual(all(root).filter(e => e.args).length, 4);
 });
 
-test('another value of the hook config is named with the old and the new one, before the yes and after it', {skip: needBase}, async () => {
+test('an older value of this layer is renewed and named with the old and the new one, before the yes and after it', {skip: needBase}, async () => {
   const h = await load(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-values-'));
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"g","private":true}');
   const cli = (...args) => JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cadence-gardener.mjs'), 'hooks', 'install', ...args], {cwd: root, encoding: 'utf8', env: {...process.env, CADENCE_UNATTENDED: ''}}).stdout);
   assert.strictEqual(cli('--yes').replaced, undefined, 'no value was there');
   assert.strictEqual(cli('--yes').replaced, undefined, 'the same values');
-  h.setHookConfig({project: root, layer: 'plant', key: 'configGuard', value: {ownerCommand: 'mine'}});
+  h.setHookConfig({project: root, layer: 'gardener', key: 'configGuard', value: {ownerCommand: 'mine'}});
   const ask = cli(), done = cli('--yes');
-  assert.match(ask.sets[0].message, /configGuard, old value \{"ownerCommand":"mine","layer":"plant"\}, new value \{"ownerCommand":/);
+  assert.match(ask.sets[0].message, /configGuard, old value \{"ownerCommand":"mine","layer":"gardener"\}, new value \{"ownerCommand":/);
   for (const r of [ask, done]) assert.deepStrictEqual(r.replaced.map(x => [x.key, x.old.ownerCommand, x.new.layer]), [['configGuard', 'mine', 'gardener']]);
   assert.strictEqual(cli().replaced, undefined, 'written');
 });
@@ -266,4 +266,56 @@ test('without node, or without the folder of the hooks, the start of a session s
   const {command} = settings(writer).hooks.SessionStart[0].hooks[0], there = () => spawnSync(bash, ['-c', command], {cwd: writer, env: {...withPath(bin), CLAUDE_PROJECT_DIR: writer}, encoding: 'utf8'}).stdout;
   assert.strictEqual(there(), ''); fs.rmSync(path.join(g.pkg, 'hooks'), {recursive: true});
   assert.match(there(), /The folder \.\.\/\.\.\/node_modules\/demo-pkg\/hooks with the hooks is not there/);
+});
+
+// What a person changed, or somebody else wrote, stays: `hooks install` names it and writes the rest.
+test('a changed or foreign value of the hook config is kept and named, in the plan and after the yes', {skip: needBase}, t => {
+  const KEYS = ['identity', 'configGuard', 'roleCommand'], FIELD = {identity: 'text', configGuard: 'ownerCommand', roleCommand: 'command'};
+  const place = () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hook-kept-'))), file = path.join(root, '.cadence', 'hooks', 'config.json');
+    t.after(() => fs.rmSync(root, {recursive: true, force: true, maxRetries: 3}));
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"g","private":true}');
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    const cli = (...args) => JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cadence-gardener.mjs'), ...args], {cwd: root, encoding: 'utf8', env: {...process.env, CADENCE_UNATTENDED: ''}}).stdout);
+    return {file, root, cli, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), write: value => fs.writeFileSync(file, JSON.stringify(value))};
+  };
+  const kept = answer => (answer.kept ?? []).map(k => k.key).filter(k => KEYS.includes(k)).sort();
+  const check = (name, g, keys, before) => {
+    const ask = g.cli('hooks', 'install');
+    assert.deepStrictEqual([kept(ask), g.read()], [keys, before], `${name}: named before anything is written`);
+    const done = g.cli('hooks', 'install', '--yes'), after = g.read();
+    assert.deepStrictEqual([done.state, kept(done)], ['installed', keys], name);
+    for (const key of keys) {
+      assert.deepStrictEqual(after[key], before[key], `${name}: ${key} stays`);
+      assert.ok(!(done.replaced ?? []).some(r => r.key === key), `${name}: ${key} is not called replaced`);
+    }
+    for (const key of KEYS.filter(k => !keys.includes(k))) assert.strictEqual(after[key].layer, 'gardener', `${name}: ${key} is written`);
+  };
+
+  const g = place();
+  assert.deepStrictEqual(kept(g.cli('hooks', 'install', '--yes')), [], 'the first install keeps nothing');
+  assert.deepStrictEqual(kept(g.cli('hooks', 'install', '--yes')), [], 'nor does one without a change');
+  const sound = g.read();
+  for (const key of KEYS) { const now = {...sound, [key]: {...sound[key], [FIELD[key]]: 'my own words'}}; g.write(now); check(`changed: ${key}`, g, [key], now); g.write(sound); }
+  const more = {...sound, configGuard: {...sound.configGuard, note: 'mine'}};
+  g.write(more); check('a field more', g, ['configGuard'], more);
+
+  // Before the first install: what stands there came from somebody else.
+  for (const value of [{ownerCommand: 'theirs', layer: 'plant'}, {ownerCommand: 'theirs'}]) { const f = place(), now = {configGuard: value, rulesCard: {lines: ['one']}}; f.write(now); check(JSON.stringify(value), f, ['configGuard'], now); assert.deepStrictEqual(f.read().rulesCard, now.rulesCard); }
+});
+
+test('doctor and install read the settings also in UTF-16', {skip: needBase}, t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hook-utf16-'))), file = path.join(root, '.cadence', 'hooks', 'config.json');
+  t.after(() => fs.rmSync(root, {recursive: true, force: true, maxRetries: 3}));
+  fs.writeFileSync(path.join(root, 'package.json'), '{"name":"g","private":true}');
+  const cli = (...args) => JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cadence-gardener.mjs'), ...args], {cwd: root, encoding: 'utf8', env: {...process.env, CADENCE_UNATTENDED: ''}}).stdout);
+  cli('hooks', 'install', '--yes');
+  const value = {...JSON.parse(fs.readFileSync(file, 'utf8')), soleWriter: {writerSessions: ['local_writer']}};
+  const text = '\uFEFF' + JSON.stringify(value), little = Buffer.from(text, 'utf16le'), seen = () => { const d = cli('doctor', '--project', root); return [d.warnings ?? [], d.hooks]; };
+  fs.writeFileSync(file, text.slice(1));
+  const plain = seen();
+  for (const [name, data] of Object.entries({mark: text, 'UTF-16 LE': little, 'UTF-16 BE': Buffer.from(little).swap16()})) { fs.writeFileSync(file, data); assert.deepStrictEqual(seen(), plain, name); }
+  cli('hooks', 'install', '--yes');
+  const after = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replaceAll('\0', '').replace(/^[^{]*/, ''));
+  assert.deepStrictEqual(after.soleWriter, value.soleWriter, 'an install loses nothing of it');
 });

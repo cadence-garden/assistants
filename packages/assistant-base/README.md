@@ -75,7 +75,8 @@ Assistants call these; you can too, in the folder of the project:
 | `release adopt <file.json>` | Puts a new release into the project, whole or not at all, and keeps the old one |
 | `release which <file.json>` | Says which release a call uses |
 | `publish prepare <file.json>` | Makes a request to the Publisher out of the facts (what, where, why, who allowed it, what stood there), checks its form, saves it and prints the message. Sends nothing. Without a writer in the settings the request is held |
-| `publish result <file.json>` | Takes in the Publisher's result and compares it with the request. A finished request is closed; a partial or uncertain one stays open and is never sent twice |
+| `publish result <file.json>` | Takes in the Publisher's result and compares it with the request. A partial or uncertain one stays open: from then on the printed message asks only to look |
+| `publish looked <file.json>` | Says that you have looked at the target after `done`; only then the ticket comes off |
 | `publish withdraw <file.json>` | Takes a request back |
 | `publish status [<file.json>]` | Shows the open requests, or one with its message |
 
@@ -260,7 +261,8 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 | 3 | A place named in words and the same place named by its ID count as two places. So a second request for it is not refused | Name a place always in the same way |
 | 3 | Without a fitting Python the form is not checked here, and a key in the text is not found. The message says "not checked here" | Install Python 3.11 or later with PyYAML |
 | 4 | Of two calls at the same moment the second can be refused with "writer busy". Nothing is lost | Call again |
-| 4 | After an uncertain result the command prints no message that only asks the writer to look | Write this card by hand |
+| 3 | A marker for a picture that stands as plain text in the difference of a push or merge is refused, as if the picture were missing. In Markdown code it is read as plain text | Build the marker at run time, or put it into Markdown code |
+| 3 | That a chat is gone is known only if somebody recorded it with `question gone`. No program looks for it | Record it when you see it |
 
 **`shell-sign-gate`**
 

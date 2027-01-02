@@ -1,6 +1,7 @@
 // The usual way of a request in one command: without a form it shows what is open together with the
 // rules; a filled form hands on a task or passes on an answer. It joins the functions of the single commands and keeps
 // nothing of its own. The model decides and sends; nothing here does either.
+import {isTime} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
@@ -324,7 +325,7 @@ function answerPerson({root,now,form}){
 export function way({project,now,conduct,helpers,projectTexts,form,open=false,start,testMode,limit=ANSWER_LIMIT}={}){
  try{
   const root=projectRoot(project);
-  if(!text(now)||Number.isNaN(Date.parse(now)))return refuse([fault('now',now,'a time as text')],form??null);
+  if(!isTime(now))return refuse([fault('now',now,'a time as text')],form??null);
   if(form===undefined)return overview({root,now,conduct,open:open===true,limit,projectTexts});
   const given=form&&typeof form==='object'&&!Array.isArray(form)?form:{};
   if(given.kind==='answer')return answerPerson({root,now,form:given});

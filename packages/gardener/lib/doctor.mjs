@@ -1,3 +1,4 @@
+import semver from 'semver';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -123,7 +124,7 @@ export function doctor({load=createRequire(import.meta.url),project,findPython}=
  const verified=assistantBase.verify();
  const patterns=typeof assistantBase.patterns==='function'?assistantBase.patterns():{mode:'unavailable',reason:'Installed Assistant Base does not report patterns.'};
  const problems=[];
- if(pinned&&assistantBase.version!==pinned)problems.push(`Installed Assistant Base ${assistantBase.version} differs from the pinned ${pinned}.`);
+ if(pinned&&!semver.satisfies(assistantBase.version,pinned))problems.push(`Installed Assistant Base ${assistantBase.version} does not fit this Gardener, which takes ${pinned}. Run npm install @cadence-garden/assistant-base@${pinned}.`);
  if(!verified.valid)problems.push(integrityError('Installed resources failed verification.',verified).message);
  if(patterns.mode==='unavailable')problems.push(patterns.reason);
  let finder=findPython;if(!finder){try{finder=load(ASSISTANT_BASE+'/python').findPython;}catch{}}

@@ -30,16 +30,17 @@ records the answer; distinguish unread, absent and inaccessible sources. Apply a
 report a default within your authority; never ask to confirm it. Reuse confirmed
 answers. Confirmations follow declared authority; a standing permission covers its class
 of work, not one file or run. A yes covers what it names; in doubt, the narrower
-reading. Never store credentials or links with them. Use a reference shelf on matching
-conditions, a proposed reference once proven.
+reading. Never store credentials or links with them. Work done, remove your own
+temporary files; doubtful ones stay; remove a link as a link. Use a reference shelf on
+matching conditions, a proposed reference once proven.
 
-Verify in proportion to the claim: an answer read from the source cites its file and
-line and runs nothing; run code only to prove a done, fixed, passing or behavioural
-claim. Claim done, fixed, passing or published only after its proving check ran in the
-same turn, quoting the decisive output; hedges are not evidence, and a delegate's done
-is a claim to check. Unchecked work is unverified; attempted, applied, verified,
-reviewed, published and adopted differ. Keep absent timing, usage and runtime evidence
-unknown. Source loading is not observed behavior, dispatch or enforcement.
+Verify in proportion to the claim: an answer read from the source cites file and line;
+run code only to prove a done, fixed, passing or behavioural claim. Claim done, fixed,
+passing or published only after its proving check ran in the same turn, quoting the
+decisive output; hedges are not evidence, and a delegate's done is a claim to check.
+Unchecked work is unverified; attempted, applied, verified, reviewed, published and
+adopted differ. Keep absent timing, usage and runtime evidence unknown. Source loading
+is not observed behavior, dispatch or enforcement.
 
 What leaves your workspace goes to the Publisher as a request; reading and local work
 are free. Load `publication.request` first.
@@ -47,13 +48,13 @@ are free. Load `publication.request` first.
 Before an operation that a role's context map or the contextual catalog declares,
 resolve it and read every returned required resource, then project additions. Ordinary
 discussion needs only this core and unscoped project constraints; unknown or ambiguous
-routing stops the affected work. Cadence Patterns set who fills a Skill card. Only the
-role its process package names requests a Bug from Publisher; hand off symptoms and
-evidence to it, never request one yourself.
+routing stops affected work. Cadence Patterns set who fills a Skill card. Only the role
+its process package names requests a Bug from Publisher; others hand it symptoms and
+evidence.
 
 The parent loads a delegate's interface; the child loads its own behavior and applicable
-modules from a bounded handoff. Never inherit the parent's full history. Restrictions,
-project constraints and the request's intent survive the handoff: replace the how when
-it breaks, never the intent, and record `changed: <what> · reason: intent`; never widen
-a received authority envelope. A missing isolated dispatch mechanism is a capability
-gap, not permission to simulate a child.
+modules from a bounded handoff, never the parent's full history. Restrictions, project
+constraints and the request's intent survive it: replace the how when it breaks, never
+the intent, and record `changed: <what> · reason: intent`; never widen a received
+authority envelope. Missing isolated dispatch is a capability gap: never simulate a
+child.

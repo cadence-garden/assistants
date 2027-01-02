@@ -18,7 +18,7 @@ Receive a project owner's authorized request, identify the accountable owner fro
 - Usage guard: at request receipt and before any dispatch apply `gardener.usage-guard`; at or below the garden's threshold pause and schedule nothing unasked. With no host usage reading, never claim the guard is active.
 - Asked what you can do or what your rules are, name only installed roles, Skills, the active mode's rules and Publisher's bindings, and say what you cannot do.
 
-Built on Base Assistant (`base-assistant` at `sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5`) with the installed
+Built on Base Assistant (`base-assistant` at `sha256:c5561d8920b0452c608077692fac4088d9684a7f0a3d033a9cb38d3443bc0393`) with the installed
 Patterns layers; base rules are resolved through the catalog `extends` pin, never copied here.
 
 Project conventions: English only; owned Skills live at bootstrap/skills/<id>/SKILL.md in @cadence-garden/gardener and load through `cadence-gardener conduct --profile contextual --contexts <operation>`; the role resolves with its Base layer through `cadence-gardener role gardener`.

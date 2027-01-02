@@ -318,6 +318,32 @@ function onlyText(code, lang) {
 // that the command runs afterwards ends the exemption too (scriptRuns): it may be the written file.
 const handsOn = command => /\||\$\(|`|<\(|\beval\b/.test(plain(command));
 const textOnly = (code, lang, command) => !handsOn(command) && onlyText(code, lang);
+// Talk about the settings is no change of them. Two forms are told apart for certain, and only when the whole command is this
+// one program in Bash, typed as it stands: no other command, folder change, variable, substitution or redirection beside it.
+// Everything else is checked as before, so in doubt it is denied.
+const alone = (c, cmds, command) => cmds.length === 1 && c.mode === 'bash' && !(c.cds || []).length && !(c.redirects || []).some(r => r.out)
+  && !/[$`]|\\\\|\\\r?\n/.test(command) && new RegExp('^\\s*' + c.p + '(?:\\.exe)?\\s').test(command);
+// 1. The words of a pull request, an issue or a release: gh sends them and writes no file with them.
+const GH_TEXT = {issue: /^(?:create|comment|edit|close)$/, pr: /^(?:create|comment|edit|close|review|merge)$/, release: /^(?:create|edit)$/};
+function withoutWords(c, cmds, command) {
+  if (c.p !== 'gh' || !GH_TEXT[c.args[0]]?.test(c.args[1] || '') || !alone(c, cmds, command)) return c;
+  return {...c, args: c.args.filter((a, i) => !/^--(?:body|title|notes)$/.test(c.args[i - 1] || ''))};
+}
+// 2. Code that only writes text, where each file that it writes is named in plain letters and is no protected one.
+const PLAIN_FILE = /^(?:\.?[\w@-]+(?:[.-][\w@-]+)*\/)*\.?[\w@-]+(?:[.-][\w@-]+)*$/;
+function writesElsewhere(c, code, cmds, command, here, root) {
+  const lang = c.p === 'node' ? 'js' : /^py(?:thon3?)?$/.test(c.p) ? 'py' : null, at = c.args.findIndex(a => INLINE[c.p]?.includes(a));
+  if (!lang || process.env.NODE_OPTIONS || !alone(c, cmds, command) || !(at === 0 ? c.args.length === 2 : c.args.length === 0 || (c.args.length === 1 && c.args[0] === '-'))) return false;
+  if (!onlyText(code, lang) || (lang === 'py' && /\b(?:import|Path|pathlib|write_text)\b/.test(code)) || (lang === 'js' && /\bmkdirSync\b/.test(code))) return false;
+  const calls = [...code.matchAll(lang === 'js' ? /\b(?:writeFileSync|appendFileSync)\b/g : /\bopen\b/g)];
+  return calls.length > 0 && calls.every(m => {
+    if (lang === 'py' && /\.\s*$/.test(code.slice(0, m.index))) return false;
+    const name = /^\s*\(\s*(['"])([^'"]*)\1\s*[,)]/.exec(code.slice(m.index + m[0].length))?.[2];
+    if (!name || !PLAIN_FILE.test(name) || protectedLabel(hostPath(here, name), root)) return false;
+    let there; try { there = fs.lstatSync(hostPath(here, name)); } catch (e) { return e.code === 'ENOENT'; }
+    return there.isFile() && there.nlink === 1; // no link, and no second name of another file
+  });
+}
 // A call that starts a process whose program is the claude CLI (by name or the host's path to it), or
 // npx-style with the package; a mention elsewhere (a comment, a test's text) is not a launch.
 const CLAUDE_SPAWN = /\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|execa|Popen|check_output|check_call|subprocess\.run|subprocess\.call|Start-Process)\s*\(\s*\[?\s*(?:[^,()\]\n]*\bclaude\b|[^,()\]\n]*CLAUDE_CODE_EXECPATH)[^,()\]\n]*|\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|execa|Popen|check_output|check_call|subprocess\.run|subprocess\.call|Start-Process)\s*\([^)\n]{0,200}@anthropic-ai\/claude-code/;
@@ -639,7 +665,7 @@ function targetsOf(input, root, now = new Date()) {
     const handled = ANY_ARG.has(c.p) || DEST.has(c.p) || ((c.p === 'sed' || c.p === 'perl') && !isViewer(c)) || c.p === 'dd';
     if (!handled && !isViewer(c)) {
       // A transcript or a writer tool handed to a program is read or run: for those only writes count.
-      for (const l of namedPaths(c, here, root, vars)) if (!rules.WRITE_ONLY.has(l)) add(l, `${c.p} argument`);
+      for (const l of namedPaths(withoutWords(c, cmds, ti.command), here, root, vars)) if (!rules.WRITE_ONLY.has(l)) add(l, `${c.p} argument`);
       if (sourced.length && c.args.some(a => a.includes('$()'))) for (const s of sourced) for (const l of namedPaths(s, s.cwd || cwd, root, vars)) if (!rules.WRITE_ONLY.has(l)) add(l, `${c.p} argument from ${s.p}`);
     }
     if (ANY_ARG.has(c.p)) for (const a of args) guard(a.replace(/[*?].*$/, '') || '.', c.p, {destructive: DESTRUCTIVE.has(c.p)});
@@ -667,8 +693,9 @@ function targetsOf(input, root, now = new Date()) {
     const inline = INLINE[c.p];
     if (inline) {
       const i = c.args.findIndex(a => inline.includes(a));
-      if (i >= 0 && c.args[i + 1] !== undefined) for (const l of codeTargets(c.args[i + 1], here, root)) add(l, `${c.p} ${c.args[i]}`);
-      else if (i < 0) for (const b of c.bodies || []) for (const l of codeTargets(b, here, root)) add(l, `${c.p} stdin`);
+      const targets = code => writesElsewhere(c, code, cmds, ti.command, here, root) ? [] : codeTargets(code, here, root);
+      if (i >= 0 && c.args[i + 1] !== undefined) for (const l of targets(c.args[i + 1])) add(l, `${c.p} ${c.args[i]}`);
+      else if (i < 0) for (const b of c.bodies || []) for (const l of targets(b)) add(l, `${c.p} stdin`);
       for (const b of i >= 0 ? [c.args[i + 1] || ''] : args.length ? [] : c.bodies || []) if (startsClaude(b) && !((c.p === 'node' || /^py/.test(c.p)) && textOnly(b, c.p === 'node' ? 'js' : 'py', ti.command))) add(SESSION, `${c.p} ${i >= 0 ? c.args[i] : 'stdin'}`);
     }
   }

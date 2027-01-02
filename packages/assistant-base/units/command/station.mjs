@@ -18,9 +18,16 @@ export function write(file, text) {
   try { fs.writeFileSync(beside, text); fs.renameSync(beside, file); } finally { fs.rmSync(beside, { force: true }); }
 }
 
+// Windows PowerShell saves UTF-16 with a byte order mark; the hooks read that too.
+function decoded(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(0, bytes.length & ~1)).swap16().toString('utf16le');
+  return bytes.toString('utf8');
+}
+
 export function readInput(root, name) {
   let text;
-  try { text = fs.readFileSync(path.resolve(root, name), 'utf8'); } catch { throw new Error(`${name}: this file cannot be read`); }
+  try { text = decoded(fs.readFileSync(path.resolve(root, name))); } catch { throw new Error(`${name}: this file cannot be read`); }
   try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error(`${name}: this file is no JSON`); }
 }
 

@@ -45,7 +45,7 @@
     "sent_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "the SHA-256 of what was sent"
+      "description": "the SHA-256 of what was sent; for a push or a merge, which send no text, that of the full commit ID as ASCII letters, without a line end"
     },
     "readback": {
       "type": "object",

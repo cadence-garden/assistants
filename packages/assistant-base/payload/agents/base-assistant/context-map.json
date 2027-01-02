@@ -134,9 +134,13 @@
       "source": "cadence-garden/assistants",
       "url": "https://github.com/cadence-garden/assistants",
       "updatedAt": "2027-01-02T00:00:00Z",
-      "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5"
+      "revision": "sha256:c5561d8920b0452c608077692fac4088d9684a7f0a3d033a9cb38d3443bc0393"
     },
     "priorRevisions": [
+      {
+        "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5",
+        "note": "Definition of Assistant Base 0.6.2; superseded by publish looked and the address at sending."
+      },
       {
         "revision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14",
         "note": "Definition of 2026-12-18T00:00:00Z; superseded by the module base-assistant.publication."
@@ -192,7 +196,7 @@
       {
         "layer": "public",
         "owner": "@cadence-garden/assistant-base",
-        "version": "0.6.2",
+        "version": "0.6.3",
         "sources": [
           "cadence-garden/assistant-base"
         ],

@@ -313,8 +313,9 @@ npx cadence-gardener hooks config show     # writer, waivers in force, ignored e
   entries of the installed version, in either form, and those in `.cadence/hooks/installed.json`, so
   also those of an older version. An entry that starts one of these scripts in another way stays, and
   the answer and `hooks status` name it. The settings of a folder are written once, as a whole.
-  If `identity`, `configGuard` or `roleCommand` in `.cadence/hooks/config.json` has another value, the
-  question and the answer show the old and the new one; the install writes the new one.
+  The install renews `identity`, `configGuard` and `roleCommand` in `.cadence/hooks/config.json` only if
+  they still have the value that an install wrote. A value that somebody set stays, and the question and
+  the answer show it beside the standard one. To get the standard value, remove the key and install again.
 - **Before you go back to an older Gardener package,** run `hooks install --shell-form --yes`: an older
   package does not recognise the exec form.
 - **Known limits.**
@@ -339,6 +340,8 @@ npx cadence-gardener hooks config show     # writer, waivers in force, ignored e
   install, every helper gets the command until the next `bootstrap` has brought the list of roles up
   to date, so a new role never misses it. Your own lines under `rulesCard` are not changed; to use
   another command, set `rulesCard.roleCommand` (`false` leaves the command out).
+- **Which Assistant Base fits.** This Gardener takes every version of 0.6 from 0.6.3 on, so a later base of
+  0.6 needs no new Gardener. `doctor` says it when the installed one does not fit.
 - **Doctor.** `doctor --project .` reports each layer's hook sets under that layer, with a
   warning when one is missing, changed or registered for an older version.
 - **Publishing needs a Publisher.** What leaves the project goes out only through the package
@@ -355,8 +358,8 @@ npx cadence-gardener hooks config show     # writer, waivers in force, ignored e
   change instead, and you approve it with one word in chat, from the phone or the desktop:
   - the assistant runs `hooks config propose <change>`; it prints one question with the
     exact change, such as `Hook change: set writer folder workspaces/publisher-sole. Approve?`;
-  - the assistant asks you that question in its wrap-up box with a reply button (the Russian "da"),
-    so one tap approves it, from the phone or the desktop; or as the last thing in
+  - the assistant asks you that question in its wrap-up box with a reply button, a plain yes in
+    your language such as "Yes" or the Russian "da", so one tap approves it, from the phone or the desktop; or as the last thing in
     its message with no other question beside it, and you answer "yes", "ok", "confirmed" or the
     Russian "da". For several changes shown together, "yes to all" approves each of them;
   - your word answers only the question right before it, and only if you typed it after the question

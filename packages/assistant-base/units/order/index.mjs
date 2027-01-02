@@ -2,14 +2,15 @@
 // compared with it stays with the command that gives it (`publish` is the first). This unit keeps the ticket.
 //
 // Saving: one chain of events for each order, `<dir>/<id>/`; each event holds the whole new state. So a stop leaves the old
-// state or the new one. The ticket is on while the state is `open` or `held`.
+// state or the new one. The ticket is on while the state is `open` or `held`, and after `done` until the one who ordered
+// has looked at what was done (`looked`). A `done` that was saved before this rule has no field `looked` and no ticket.
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
 import { alone, chain } from '../store.mjs';
 
 export const isId = v => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(v);
-export const isOn = order => ['open', 'held'].includes(order.state);
+export const isOn = order => ['open', 'held'].includes(order.state) || (order.state === 'done' && order.looked === null);
 
 const STAYS = ['received', 'question', 'partial', 'uncertain'], ENDS = ['done', 'not-done'];
 
@@ -44,7 +45,9 @@ class Orders {
   // `to` is null while nobody can take the order: then it is held, and never counts as sent.
   // `details` belongs to the kind of order and is kept as it is.
   place({ id, kind, identity, matter, to, message, next, details }) {
-    return this.save('place', { id, kind, identity, matter, state: to === null ? 'held' : 'open', since: this.now, to, message, next, withdrawn: null, received: false, stuck: false, last: null, details });
+    const old = this.get(id);
+    if (old && (old.state !== 'held' || old.identity !== identity || old.kind !== kind)) refuse('requestId', 'requestId: this ID stands for an order that is there already; take another ID');
+    return this.save('place', { id, kind, identity, matter, state: to === null ? 'held' : 'open', since: this.now, to, message, next, withdrawn: null, received: false, stuck: false, last: null, looked: null, details });
   }
 
   // `result`: { status, sum, ... }, its form already checked; `senders`: the addresses that count; `compare(order)`: throws
@@ -54,10 +57,10 @@ class Orders {
     if (order.state !== 'held' && ![order.to, ...senders].includes(from)) refuse('--sender', `--sender: this order went to ${order.to}; a result counts only from there`);
     if (order.last && same(order.last, result)) return order;
     if (order.state === 'held') refuse(field, `${field}: this order is held and was never sent, so it has no result`);
-    if (!isOn(order)) refuse(field, `${field}: this order is closed (${order.state}); another result does not change it`);
+    if (order.state !== 'open') refuse(field, `${field}: this order is closed (${order.state}); another result does not change it`);
     if (result[sumField] !== order.message.sha256) refuse(sumField, `${sumField}: this result is for an old revision or another order; the sum of the message that counts is ${order.message.sha256}`);
     compare(order);
-    const { status } = result, next = { ...order, received: true };
+    const { status } = result, next = { ...order, received: true, ...(status === 'done' ? { looked: null, doneAt: this.now } : {}) };
     // A word about the arrival does not cover up what is known about the work.
     if (status === 'received' && order.last) return this.save('result', next);
     if (ENDS.includes(status)) next.state = status;
@@ -67,11 +70,21 @@ class Orders {
     return this.save('result', next);
   }
 
+  // The one who ordered has looked at what stands there now. Only then the ticket of a `done` comes off.
+  looked({ id, field, at, found }) {
+    const order = this.need(id, field);
+    if (order.looked) return order;
+    if (order.state !== 'done') refuse(field, `${field}: this order is ${order.state}, so there is nothing done to look at`);
+    if (order.looked === undefined) return order; // closed by an older version
+    if (Date.parse(at) < Date.parse(order.doneAt)) refuse('at', `at: the result came in at ${order.doneAt}; look at the target after that`);
+    return this.save('looked', { ...order, looked: { at, found } });
+  }
+
   // Held: it ends here. Open: only the receiver knows whether the work is done already, so the ticket stays until its result.
   withdraw({ id, field, reason }) {
     const order = this.need(id, field);
     if (order.withdrawn) return order;
-    if (!isOn(order)) refuse(field, `${field}: this order is closed (${order.state}), there is nothing to take back`);
+    if (!['open', 'held'].includes(order.state)) refuse(field, `${field}: this order is closed (${order.state}), there is nothing to take back`);
     return this.save('withdraw', { ...order, state: order.state === 'held' ? 'withdrawn' : 'open', withdrawn: { reason, at: this.now } });
   }
 }

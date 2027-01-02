@@ -1,6 +1,7 @@
 // Two checks of `doctor`, read-only, each answer a warning.
 // Who writes outside: without a named writer every request for a publication is held, and the
 // guard sole-writer lets every session write, because it does not know whom to stop.
+import {readText} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {configRules} from './hook-config.mjs';
@@ -10,7 +11,7 @@ const NAME='ask the Gardener to set it up: it proposes the folder of the writer 
 export function outsideWarnings(root,packageDir,now=new Date()){
  const file=path.join(root,HOOK_CONFIG);let cfg={};
  if(fs.existsSync(file)){
-  try{cfg=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));}catch{cfg=null;}
+  try{cfg=JSON.parse(readText(file));}catch{cfg=null;}
   if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))return [`${HOOK_CONFIG} cannot be read, so nobody can tell who writes outside: requests for publication are held until the person restores this file.`];
  }
  const sw=cfg.soleWriter||{},named=[sw.writerSessions,sw.writerDirs].some(v=>Array.isArray(v)&&v.length),out=[];

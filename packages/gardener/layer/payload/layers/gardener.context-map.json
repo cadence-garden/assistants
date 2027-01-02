@@ -108,7 +108,7 @@
     "id": "gardener",
     "definition": {
       "source": "cadence-garden/assistants",
-      "revision": "sha256:9a649ae8efa3e1b28c03855c2c64953fe77b0e75c4714a5107aa8a768d3727cb"
+      "revision": "sha256:0ea78f19fcd16e4f2dec2f26ede81a45189fc75850999aded7e672cd840ef7c3"
     },
     "priorRevisions": [
       {
@@ -128,6 +128,9 @@
       },
       {
         "revision": "sha256:2fe1734a5c1c209085888d0cf182f717c8478dcd8cf962f6d4aa94b0674c0187"
+      },
+      {
+        "revision": "sha256:9a649ae8efa3e1b28c03855c2c64953fe77b0e75c4714a5107aa8a768d3727cb"
       }
     ]
   }

@@ -77,6 +77,7 @@ function world({config = ONE_WRITER, python = false} = {}) {
     prepare: input => good(call('prepare', input)),
     result: (input, sender = WRITER) => good(call('result', input, ['--sender', sender])),
     withdraw: input => good(call('withdraw', input)),
+    looked: input => good(call('looked', input)),
     status: input => good(call('status', input)),
     // The list of `status`, as a plain list or as the one list in a record.
     open() { const out = good(call('status')); return Array.isArray(out) ? out : Object.values(out).find(Array.isArray); },

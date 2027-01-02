@@ -19,6 +19,7 @@
 // version are found by the record. Everything else in .claude/settings.json stays. An entry that starts a script
 // of ours in another way cannot be told for certain: it stays too, and the answer names it.
 // Records: .cadence/hooks/installed.json.
+import {readText} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -29,7 +30,7 @@ export const RECORD = '.cadence/hooks/installed.json';
 export const HOOK_CONFIG = '.cadence/hooks/config.json';
 const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const rel = (root, p) => path.relative(root, p).split(path.sep).join('/');
-const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw Error(`${file}: ${e.message}`); } };
+const readJson = (file, fallback) => { try { return JSON.parse(readText(file)); } catch (e) { if (e.code === 'ENOENT') return fallback; throw Error(`${file}: ${e.message}`); } };
 // Beside the old file, then renamed: a stop halfway leaves the old file or the new one.
 const writeJson = (file, value) => {
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -235,6 +236,9 @@ const INSTALL = 'cadence-gardener hooks install';
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 // Called after the owner's consent, with the sets it belongs to. Other keys are left as they are.
+// Whether the present value is the one that this installer wrote last. Anything else was set by somebody, and stays.
+export const untouched = (project, key, current) => { const recorded = readRecord(project).config?.[key]; return Boolean(recorded) && recorded.sha === digest(current); };
+
 export function setHookConfig({project, layer, key, value}) {
   const configFile = path.join(project, HOOK_CONFIG), recordFile = path.join(project, RECORD);
   const config = readJson(configFile, {});
@@ -253,7 +257,7 @@ export function checkHookConfig({project, layer, key, value, install = INSTALL})
   const base = {key, layer, owner: current?.layer ?? null};
   if (!current) return {...base, state: 'absent', warnings: [`No ${key} is registered for the hooks; run ${install}.`]};
   if (current.layer !== layer) return {...base, state: 'other-layer'};
-  if (recorded && recorded.sha !== digest(current)) return {...base, state: 'changed', warnings: [`${HOOK_CONFIG} ${key} was edited since registration; run ${install} to restore it.`]};
+  if (recorded && recorded.sha !== digest(current)) return {...base, state: 'changed', warnings: [`${HOOK_CONFIG} ${key} was edited since registration and stays as it is. To get the standard value back, remove ${key} there and run ${install}.`]};
   if (digest(current) !== digest({...value, layer})) return {...base, state: 'stale', warnings: [`The registered ${key} differs from this version's; run ${install}.`]};
   return {...base, state: 'ok'};
 }

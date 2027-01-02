@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import python from '../../lib/python-runtime.cjs';
 import { isOn, refuse, withOrders } from '../order/index.mjs';
+import { goneChats } from '../question/index.mjs';
 import { PLACE, findStation, readInput, record, sha, write } from './station.mjs';
 
 const SETTINGS = '.cadence/hooks/config.json', MESSAGES = `${PLACE}/messages`;
@@ -98,7 +99,8 @@ function checkForm(root, body, files) {
 
 // ---- who writes ----
 
-function writerOf(root) {
+// `gone`: the chats that this station knows as gone. Nothing is sent there.
+function writerOf(root, gone = new Map()) {
   const who = 'only the person, who names the writer in the settings of the project';
   let settings = {};
   if (fs.existsSync(path.join(root, SETTINGS))) {
@@ -108,7 +110,9 @@ function writerOf(root) {
   const { soleWriter, rulesCard } = settings, list = v => (Array.isArray(v) ? v.filter(text) : []);
   const sessions = list(soleWriter?.writerSessions), dirs = list(soleWriter?.writerDirs);
   if (!sessions.length && !dirs.length) return { to: null, sessions, held: { missing: 'no writer is named for this project, so nobody can take the request', who } };
-  return { to: [soleWriter.requestsTo].find(text) ?? sessions[0] ?? [soleWriter.channel, rulesCard?.writeChannel].find(text) ?? `the session started in ${dirs[0]}`, sessions, held: null };
+  const to = [soleWriter.requestsTo].find(text) ?? sessions[0] ?? [soleWriter.channel, rulesCard?.writeChannel].find(text) ?? `the session started in ${dirs[0]}`;
+  if (gone.has(to)) return { to: null, sessions, held: { missing: `the chat that the settings name as the writer no longer exists (${to})`, who } };
+  return { to, sessions, held: null };
 }
 
 // ---- the message ----
@@ -116,14 +120,18 @@ function writerOf(root) {
 const oneLine = v => v.replace(/\s+/g, ' ').replace(/\|/g, '/').trim();
 
 // A request card in the form that the hook `ticket-channel` lets through.
-function messageOf(station, order) {
-  if (order.state !== 'open' || order.stuck) return null;
-  const { message: { place, sha256 }, details } = order, back = order.withdrawn !== null;
+// `to` is the writer of this moment. Another one than before may not know that the first one had it.
+function messageOf(station, order, to) {
+  if (order.state !== 'open' || to === null) return null;
+  const { message: { place, sha256 }, details } = order, look = order.stuck, back = !look && order.withdrawn !== null;
+  const kind = look ? 'look' : back ? 'withdrawal' : 'publication';
+  const words = { look: 'only look, write nothing: read what stands at the target now and return the result', withdrawal: 'take back this publication if it has not gone out yet, and say which of the two it is', publication: 'publish what the saved request holds, read it back and return the result' }[kind];
   return [
     'Request card',
-    `From → to: ${oneLine(station.owner)} → ${oneLine(order.to)}`,
-    `Request: ${back ? 'take back this publication if it has not gone out yet, and say which of the two it is' : 'publish what the saved request holds, read it back and return the result'}. kind=${back ? 'withdrawal' : 'publication'} request=${order.id} place=${place} sha256=${sha256}`,
-    ...(back ? [`Reason: ${oneLine(order.withdrawn.reason)}`] : [`Form: ${details.checked ? 'checked' : 'not checked here'}`]),
+    `From → to: ${oneLine(station.owner)} → ${oneLine(to)}`,
+    `Request: ${words}. kind=${kind} request=${order.id} place=${place} sha256=${sha256}`,
+    ...(to === order.to ? [] : [`Before: this request went to ${oneLine(order.to)} first. Look whether it stands there already, before anything is written`]),
+    ...(look ? [`Reason: the last word was ${order.last.status === 'partial' ? 'partial' : 'uncertain or came after an uncertain one'}`] : back ? [`Reason: ${oneLine(order.withdrawn.reason)}`] : [`Form: ${details.checked ? 'checked' : 'not checked here'}`]),
     'Reply required: yes',
     `Callback: resume ${oneLine(station.address)} with the result in the form cadence-publication-result-v1, request_id ${order.id}, request_sha256 ${sha256}`,
   ].join('\n');
@@ -135,22 +143,24 @@ const ADVICE = {
   back: 'Send the text in `send` to the writer. Until the result is here, count the publication as possibly gone out.',
   received: 'The writer has it. Go on with other work until the result comes.',
   question: 'Answer the writer on this ticket. If the request itself has to change, withdraw it and prepare a new one.',
-  partial: 'Only a part is known to stand there. Do not send it again; let the writer read what stands there now.',
-  uncertain: 'Nobody knows whether it went out. Do not send it again; let the writer read what stands there now.',
-  done: 'The writer reports that it stands there. Look once yourself whether it serves its purpose, then go on with `next`.',
+  partial: 'Only a part is known to stand there. Do not ask for it a second time. The text in `send` asks the writer only to look.',
+  uncertain: 'Nobody knows whether it went out. Do not ask for it a second time. The text in `send` asks the writer only to look.',
+  done: 'The writer reports that it stands there. Look once yourself whether it serves its purpose, and say so with `looked`; until then the ticket stays. Then go on with `next`.',
+  seen: 'It is done and you have looked. Go on with `next`.',
   'not-done': 'The writer reports that nothing went out. Mend the reason; a new attempt is a new request with an ID of its own.',
   rest: 'The writer reports not-done, but a part may stand there already. Look at the target first; a new request, with an ID of its own, asks only for what is missing.',
   withdrawn: 'It was never sent, and it will not be. A new attempt is a new request with an ID of its own.',
 };
 
 function answerOf(root, station, order) {
-  const { id, state, to, message, last, details } = order, on = isOn(order);
+  const { id, state, message, last, details } = order, on = isOn(order), writer = writerOf(root, station.gone), to = state === 'open' ? writer.to : order.to;
   const left = order.stuck || [last?.remote_ref, last?.sent_sha256, last?.readback].some(v => v !== undefined && v !== null);
-  const word = state === 'not-done' && left ? 'rest' : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : last?.status === 'question' ? 'question' : order.received ? 'received' : 'open';
+  const word = state === 'not-done' && left ? 'rest' : state === 'done' && !on ? 'seen' : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : last?.status === 'question' ? 'question' : order.received ? 'received' : 'open';
+  const nobody = state === 'open' && to === null ? `Nobody can take a message now: ${writer.held.missing}. Count the publication as possibly gone out, and do not ask for it a second time. ${writer.held.who} can change that. ` : '';
   return {
-    requestId: id, state, ticket: on, withdrawn: order.withdrawn !== null, received: order.received, to, send: messageOf(station, order), place: message.place, sha256: message.sha256,
-    checked: details.checked, notChecked: details.notChecked, held: state === 'held' ? writerOf(root).held ?? { missing: 'a writer is named now, but the target has to be looked at again', who: 'you: call prepare with the same facts and the new seen' } : null,
-    last: last?.status ?? null, result: last, next: ['done', 'not-done'].includes(state) ? order.next : null, advice: ADVICE[word],
+    requestId: id, state, ticket: on, withdrawn: order.withdrawn !== null, received: order.received, to, send: messageOf(station, order, to), place: message.place, sha256: message.sha256,
+    commitSha256: details.commitSha256 ?? null, checked: details.checked, notChecked: details.notChecked, held: state === 'held' ? writer.held ?? { missing: 'a writer is named now, but the target has to be looked at again', who: 'you: call prepare with the same facts and the new seen' } : null,
+    last: last?.status ?? null, result: last, next: ['done', 'not-done'].includes(state) ? order.next : null, advice: nobody || ADVICE[word],
   };
 }
 
@@ -170,7 +180,7 @@ const OPERATIONS = {
     const { requestId, seen, beside = [], ...rest } = input;
     if (Date.parse(seen.at) > Date.now() + CLOCKS) refuse('seen', 'seen: this time lies in the future; say when you really looked at the target');
     const identity = sha(JSON.stringify(ordered(given({ ...rest, text: content.sha256, media: media.map(one => given({ id: one.id, sha256: one.sha256, contentType: one.contentType, alt: one.alt })), commit }))));
-    const id = requestId ?? `pub-${identity.slice(0, 16)}`, old = orders.get(id), writer = writerOf(root);
+    const id = requestId ?? `pub-${identity.slice(0, 16)}`, old = orders.get(id), writer = writerOf(root, station.gone);
     if (old) {
       if (old.identity !== identity) refuse('requestId', `requestId: this ID stands for a request with other facts${isOn(old) ? '; withdraw that one, or take another ID' : '; take another ID'}`);
       if (old.state !== 'held' || writer.to === null) return old;
@@ -178,34 +188,41 @@ const OPERATIONS = {
     }
     const { target, action, subject = '' } = input, matter = sha(JSON.stringify([(target.binding ?? '').trim(), plain(target.describe ?? ''), action, plain(subject)]));
     const other = orders.open(matter, [id, ...beside]);
-    if (other) refuse('target', `target: the request ${other.id} for the same place and action is still ${other.state}; wait for its result or withdraw it, or name it in beside if both are meant`);
+    if (other) refuse('target', `target: the request ${other.id} for the same place and action is still ${other.state === 'done' ? 'waiting for your own look; call looked' : `${other.state}; wait for its result or withdraw it`}, or name it in beside if both are meant`);
     const body = `${JSON.stringify(requestOf(input, found, id, station), null, 2)}\n`, { errors, checked, notChecked } = checkForm(root, body, files);
     if (errors) refused(errors.map(({ code, detail }) => ({ field: 'text', words: `${code}: ${detail}` })));
     for (const one of files) if (!fs.existsSync(path.join(root, MESSAGES, one.name))) write(path.join(root, MESSAGES, one.name), one.bytes);
     const sum = sha(body), place = `${MESSAGES}/${sum}.json`;
     write(path.join(root, place), body);
-    return orders.place({ id, kind: 'publication', identity, matter, to: writer.to, message: { place, sha256: sum }, next: input.next, details: { action, target, textSha256: content.sha256, checked, notChecked } });
+    return orders.place({ id, kind: 'publication', identity, matter, to: writer.to, message: { place, sha256: sum }, next: input.next, details: { action, target, textSha256: content.sha256, commitSha256: commit === undefined ? null : sha(commit), checked, notChecked } });
   },
 
-  result(orders, { root, input, options }) {
+  result(orders, { root, input, options, station }) {
     const { status, sent_sha256: sent, readback, differs } = input;
+    const { to, sessions } = writerOf(root, station.gone);
     return orders.take({
-      id: input.request_id, field: 'request_id', from: options.sender, senders: writerOf(root).sessions, result: input, sumField: 'request_sha256',
+      id: input.request_id, field: 'request_id', from: options.sender, senders: to === null ? sessions : [...sessions, to], result: input, sumField: 'request_sha256',
       compare({ details, since }) {
         if (status !== 'done') return;
         if (Date.parse(readback.at) < Date.parse(since) - CLOCKS) refuse('readback', `readback: it was read at ${readback.at}, before the request went out (${since}); the writer has to read what stands there now`);
         if (text(differs)) return;
+        if (details.commitSha256 && sent === details.commitSha256 && readback.sha256 === sent) return; // a push or a merge sends no text
         if (sent !== details.textSha256) refuse('differs', 'differs: what was sent is not the text of the request; the writer has to say why, for example another markup or a picture in its place');
         if (readback.sha256 !== sent) refuse('differs', 'differs: what stands there now is not what was sent; the writer has to say why, or the status is not done');
       },
     });
   },
 
+  looked(orders, { input }) {
+    if (Date.parse(input.at) > Date.now() + CLOCKS) refuse('at', 'at: this time lies in the future; say when you really looked');
+    return orders.looked({ id: input.requestId, field: 'requestId', at: input.at, found: input.found });
+  },
+
   withdraw: (orders, { input }) => orders.withdraw({ id: input.requestId, field: 'requestId', reason: input.reason }),
 };
 
 export async function publish({ root, operation, input, station: address, options, block }) {
-  const station = findStation(root, address), now = new Date().toISOString();
+  const found = findStation(root, address), station = { ...found, gone: goneChats(path.join(found.folder, 'questions')) }, now = new Date().toISOString();
   return withOrders(path.join(station.folder, 'orders'), now, (orders) => {
     if (operation === 'status') {
       if (input.requestId === undefined) return orders.list().filter(isOn).map(({ id, state, last, since, details }) => ({ requestId: id, state, last: last?.status ?? null, action: details.action, target: details.target, since }));
@@ -219,7 +236,7 @@ export async function publish({ root, operation, input, station: address, option
     warnWhenNotIgnored(root);
     const answer = answerOf(root, station, order);
     // The same facts again after the end: the answer is an old one, and says so.
-    if (operation === 'prepare' && !isOn(order)) answer.advice = `These facts belong to the request of ${order.since}, which is closed (${order.state}); nothing new was made. To publish them again, call prepare with a requestId of its own. ${answer.advice}`;
+    if (operation === 'prepare' && !['open', 'held'].includes(order.state)) answer.advice = `These facts belong to the request of ${order.since}, which is closed (${order.state}); nothing new was made. To publish them again, call prepare with a requestId of its own. ${answer.advice}`;
     return answer;
   });
 }

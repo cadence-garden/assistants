@@ -108,7 +108,7 @@
     "role": "gardener",
     "extends": {
       "id": "base-assistant",
-      "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5",
+      "revision": "sha256:c5561d8920b0452c608077692fac4088d9684a7f0a3d033a9cb38d3443bc0393",
       "patterns": "installed"
     },
     "authority": {

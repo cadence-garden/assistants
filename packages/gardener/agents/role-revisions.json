@@ -20,6 +20,9 @@
         },
         {
           "revision": "sha256:2fe1734a5c1c209085888d0cf182f717c8478dcd8cf962f6d4aa94b0674c0187"
+        },
+        {
+          "revision": "sha256:9a649ae8efa3e1b28c03855c2c64953fe77b0e75c4714a5107aa8a768d3727cb"
         }
       ]
     },
@@ -30,6 +33,9 @@
         },
         {
           "revision": "sha256:69bc29e6bdc4231c1eba1ff6ee3204566b56098428ea6b76a382f49156feffe8"
+        },
+        {
+          "revision": "sha256:ade4e04330d5516f8b9090c82a2c745243489f3e9975fa97e1ae1bee8befd34a"
         }
       ]
     }

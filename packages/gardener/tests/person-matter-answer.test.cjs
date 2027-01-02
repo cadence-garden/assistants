@@ -66,10 +66,12 @@ for(const [name,more] of Object.entries({'other words':{text:'No, never.'},'anot
   const {g,questionCard}=await held(t);otherWords(g,()=>g.accept('a',{questionCard,answer:{...questionCard.answer,...more}}));
   assert.equal(g.accept('a',{questionCard,answer:questionCard.answer}).status,'resumed');assert.equal(g.checkCard('a').answer.text,'Yes, today.');
  });
-it('R6 caught and pass: accept-answer where only the card from above brings the word: other words are refused, the unchanged ones are saved',async t=>{
+it('R6 caught and pass: accept-answer where only the card from above brings the word: other words are refused, but the word is saved; the unchanged ones are saved',async t=>{
  const g=await garden(t,{above:'all'});assert.equal(g.check('a',{red_reason:null}).status,'blocked-decision','set-up: the check asks');
  const questionCard={...g.checkCard('a'),red_reason:'merge',asked_in_chat:{words:'May it be merged?',at:now()},answer:words({text:'No.',reading:'Do not merge.'})};
- otherWords(g,()=>g.accept('a',{questionCard,answer:words({text:'Yes, merge it.',reading:'Merge it.'})}));
+ const no=g.accept('a',{questionCard,answer:words({text:'Yes, merge it.',reading:'Merge it.'})});assert.deepEqual([no.ok,no.status,no.reason],[false,'refused','known-key-other-content'],short(no));
+ assert.deepEqual([g.checkCard('a').red_reason,g.checkCard('a').answer??null,g.checkCard('a').asked_in_chat??null],['merge',null,null],'the word of the person is on the question, the answer is not');
+ const own=g.accept('a',{answer:ownWords()});assert.equal(own.ok,false,'the Gardener may not answer it alone now');
  const r=g.accept('a',{questionCard,answer:questionCard.answer});assert.equal(r.status,'resumed',short(r));assert.deepEqual([g.checkCard('a').answer.text,g.checkCard('a').red_reason],['No.','merge']);
 });
 it('R6 pass: the same cards without anything else beside them are saved as they came',async t=>{
@@ -222,5 +224,12 @@ it('R7 pass: a later revision is not asked about again',async t=>{
 });
 it('R7 pass: the same question once more under a new number is not asked about again',async t=>{
  const g=await garden(t);g.asked('a','q',M);g.asked('b','q',NEAR);assert.equal(g.full('b','q',{},{other_matter:['a/q']}).ok,true);
- g.asked('c','q',{...NEAR,dedup_key:'another-key'});assert.equal(g.short('c','q').status,'answer-relayed');assert.equal(g.answer('c','q'),'Yes.');
+ const r=g.asked('c','q',{...NEAR,dedup_key:'another-key'});assert.notEqual(r.reason,'perhaps-the-same-matter');assert.deepEqual([g.open('c','q'),g.answer('c','q')],[false,'Yes.'],'the key proves nothing: it is the same question');
 });
+for(const [name,more] of Object.entries({'other sources':{sources_checked:[{source:'handoff',state:'read',finding:'silent'},{source:'plan',state:'read',finding:'silent'}]},'another recommendation':{recommendation:{answer:'No',reason:'It can wait',reversible:true}}}))
+ it(`R7 caught: nearly the same question with ${name} takes no answer, whatever its key`,async t=>{
+  for(const key of [undefined,'another-key']){
+   const g=await garden(t);g.asked('a','q',M);g.asked('b','q',NEAR);assert.equal(g.full('b','q',{},{other_matter:['a/q']}).ok,true);
+   g.asked('c','q',{...NEAR,...more,...(key?{dedup_key:key}:{})});assert.deepEqual([g.open('c','q'),g.answer('c','q')],[true,undefined],`key ${key??'equal'}`);
+  }
+ });

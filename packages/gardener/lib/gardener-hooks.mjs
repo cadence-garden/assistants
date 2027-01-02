@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 import {isDeepStrictEqual} from 'node:util';
 import {PACKAGE_ROOT,metadata} from './files.mjs';
-import {HOOK_CONFIG,installHookSets,removeHookSets,checkHookSet,planHookSet,setHookConfig,checkHookConfig,checkWatch,readRecord,readable} from './hook-sets.mjs';
+import {HOOK_CONFIG,installHookSets,removeHookSets,checkHookSet,planHookSet,setHookConfig,untouched,checkHookConfig,checkWatch,readRecord,readable} from './hook-sets.mjs';
 import {chooseForm,nodeReport,watchEntry} from './hook-start.mjs';
 import {GARDENER_IDENTITY} from './identity.mjs';
 import {configReport,OWNER_COMMAND,readConfig,writerFolders} from './hook-config.mjs';
@@ -64,11 +64,13 @@ export function refreshRoleCommand(root) {
 // The three values that an install writes, and those of them that stand there with another value now. A list of
 // roles that is the same is no other value, also when what npm installed has changed since.
 const layerValues = root => [[IDENTITY_KEY, GARDENER_IDENTITY], [GUARD_KEY, GUARD_VALUE], [ROLE_KEY, roleValue(root)]];
-function replacedValues(root) {
+// A value that a person or another program set since the last install is not replaced: `kept`.
+function differing(root) {
   const now = readConfig(root);
   return layerValues(root).map(([key, value]) => ({key, old: now[key], new: {...(key === ROLE_KEY ? sameList(root, value) : value), layer: LAYER}}))
-    .filter(r => r.old !== undefined && !isDeepStrictEqual(r.old, r.new));
+    .filter(r => r.old !== undefined && !isDeepStrictEqual(r.old, r.new)).map(r => ({...r, kept: !untouched(root, r.key, r.old)}));
 }
+const keptText = list => `Not changed in ${HOOK_CONFIG}, because somebody set it after the last install: ${list.map(r => `${r.key} ${JSON.stringify(r.old)}`).join('; ')}. For the standard value remove the key and install again.`;
 const replacedText = list => `Replaced by this install in ${HOOK_CONFIG}: ${list.map(r => `${r.key}, old value ${JSON.stringify(r.old)}, new value ${JSON.stringify(r.new)}`).join('; ')}.`;
 
 // How a command of this package is called in the garden: by its npm script, or directly.
@@ -114,13 +116,14 @@ const watchShown = (start, sets) => { const dirs = sets.map(s => (s.plan || s).s
 export function gardenerHooks(root, {action = 'status', yes = false, unattended = null, park = null, form = {}} = {}) {
   if (yes && (action === 'install' || action === 'remove')) for (const dir of [root, ...folders(root)]) readable(dir); // before the first write
   if (action === 'install') {
-    const start = wantedForm(root, form), how = {form: start.form, start}, replaced = replacedValues(root), note = replaced.length ? replacedText(replaced) : '';
+    const start = wantedForm(root, form), how = {form: start.form, start}, differs = differing(root), pick = kept => differs.filter(r => r.kept === kept).map(({kept: _, ...r}) => r), replaced = pick(false), kept = pick(true), keeps = key => kept.some(r => r.key === key);
+    const note = [...(replaced.length ? [replacedText(replaced)] : []), ...(kept.length ? [keptText(kept)] : [])].join(' ');
     const sets = together(root, packageDirs => installHookSets({project: root, packageDirs, layer: LAYER, yes, unattended, park, note, ...how}));
     const writer = sets.every(s => s.state === 'installed') ? folders(root).flatMap(f => (fs.mkdirSync(f, {recursive: true}), together(root, packageDirs => installHookSets({project: f, packageDirs, layer: LAYER, yes: true, garden: root, ...how})).map(r => ({folder: folderName(root, f), ...r})))) : [];
     const done = sets.length && sets.every(s => s.state === 'installed');
-    const [identity] = done ? layerValues(root).map(([key, value]) => setHookConfig({project: root, layer: LAYER, key, value})) : [null];
+    const [identity] = done ? layerValues(root).map(([key, value]) => keeps(key) ? {state: 'kept', key} : setHookConfig({project: root, layer: LAYER, key, value})) : [null];
     const state = sets.every(s => s.state === 'installed') ? 'installed' : sets.some(s => s.state === 'consent-parked') ? 'consent-parked' : sets.some(s => s.state === 'consent-required') ? 'consent-required' : 'partial';
-    return {ok: true, layer: LAYER, state, start, sets, ...(replaced.length && (done || !yes) ? {replaced, warnings: [note]} : {}), ...watchShown(start, sets), ...(writer.length ? {writerFolders: writer.map(w => ({folder: w.folder, package: w.plan?.package, state: w.state, ...(w.changed ? {changed: w.changed} : {}), ...(w.kept ? {kept: w.kept, warnings: w.warnings} : {})}))} : {}), ...(identity ? {identity} : {identity: {key: IDENTITY_KEY, value: GARDENER_IDENTITY, state: 'registered with the sets'}})};
+    return {ok: true, layer: LAYER, state, start, sets, ...(note && (done || !yes) ? {...(replaced.length ? {replaced} : {}), ...(kept.length ? {kept: kept.map(r => ({key: r.key, value: r.old, standard: r.new}))} : {}), warnings: [note]} : {}), ...watchShown(start, sets), ...(writer.length ? {writerFolders: writer.map(w => ({folder: w.folder, package: w.plan?.package, state: w.state, ...(w.changed ? {changed: w.changed} : {}), ...(w.kept ? {kept: w.kept, warnings: w.warnings} : {})}))} : {}), ...(identity ? {identity} : {identity: {key: IDENTITY_KEY, value: GARDENER_IDENTITY, state: 'registered with the sets'}})};
   }
   if (action === 'remove') return {ok: true, layer: LAYER, sets: [...together(root, packageDirs => removeHookSets({project: root, packageDirs, layer: LAYER, yes})), ...folders(root).flatMap(f => together(root, packageDirs => removeHookSets({project: f, packageDirs, layer: LAYER, yes, garden: root})).map(r => ({folder: folderName(root, f), ...r})))]};
   if (action === 'plan') {

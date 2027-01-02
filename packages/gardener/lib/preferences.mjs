@@ -5,6 +5,7 @@
 // read-only copy `.cadence/owner-preferences.garden.md` inside the child root. A
 // Gardener reads only inside its own root: the garden copy, overridden per
 // preference by its own `.cadence/owner-preferences.md`.
+import {isTime} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {output,stat} from './files.mjs';
@@ -16,7 +17,7 @@ const KEY=/^[a-z0-9][a-z0-9.-]*$/;
 // One line per preference: "- <preference>: <value> (confirmed by <who>, <when>)".
 const LINE=/^- ([^:\s]+): (.+) \(confirmed by ([^,()]+), ([^()]+)\)$/;
 const text=v=>typeof v==='string'&&v.trim().length>0&&!/[\r\n]/.test(v);
-const when=v=>text(v)&&!Number.isNaN(Date.parse(v));
+const when=v=>text(v)&&isTime(v);
 
 export function parsePreferences(content){
  const entries=[],invalid=[];

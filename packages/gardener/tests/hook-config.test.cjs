@@ -75,7 +75,9 @@ test('hooks config propose: a pending change, its question, withdraw; writer fol
   const p = cli(['hooks', 'config', 'propose', 'writer', '--dir', 'workspaces/publisher-sole']);
   assert.strictEqual(p.state, 'proposed');
   assert.strictEqual(p.reply, `\u0414\u0430 ${p.code}`);
-  assert.match(p.next, /wrap-up box as its ask, with one reply button labelled "\u0414\u0430" /);
+  assert.match(p.next, /wrap-up box as its ask, with one reply button/);
+  // The label is a plain yes in the language of the person, one that the guard knows.
+  for (const part of [/plain yes in the language[^.]{0,20} person/i, /"?Yes"?/, /\u0414\u0430/, /\b(knows?|known|takes?|accepts?)\b/i]) assert.match(p.next, part);
   assert.match(p.next, /Show no code\..*another session, name "\u0414\u0430 [0-9a-f]{4}": it counts in any session/);
   assert.match(p.question, /^Hook change: set writer folder workspaces\/publisher-sole\. Approve\?/);
   assert.strictEqual(cfg().soleWriter, undefined, 'nothing applied before the word');

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "name": "@cadence-garden/assistant-base",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "entrypoints": {
     "agent": "AGENTS.md",
     "roles": "agents-library/library.schema.yaml"
@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "422e4921f71355ff56a4b8591594980123e202a93c539d5886b69de81a3ca3dd"
+      "sha256": "5aa629730216d6c334212de90ea05e776b1f961e70ca33804224532c296c123f"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -456,7 +456,7 @@
     {
       "path": "agents/base-assistant/modules/publication-request.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "86aadaf158a04d2c72d6a1744500e3c506b3de8907a8cd029def9f64b9ffdb3b"
+      "sha256": "584960c46d4cb2f3601960da9503c4e2a6a5fce9ae28e7ce659e3122f7794288"
     },
     {
       "path": "agents/base-assistant/modules/question-ask.md",
@@ -466,7 +466,7 @@
     {
       "path": "agents/base-assistant/modules/question-receive.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "b3b5b6efc2a00c3c692218ee1ed9db6a1b149744c87a5cdc312468dca09e6a2c"
+      "sha256": "1f01fe3337345f243eab65ccfc4e427ca3d364fb6b5648c3a5bf3f96d74338e8"
     },
     {
       "path": "agents/base-assistant/modules/senior-mindset.md",
@@ -886,7 +886,7 @@
     {
       "path": "docs/process/standards/agent-communication.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "f4b23ff08f32afdf3fc1cb74a7a4fceba21b17d78fa641f56c45f77e7e06c8e6"
+      "sha256": "80635f9181231b8dd6bb6ebc8efe594084960e104467c884e8bc91b2f4affebd"
     },
     {
       "path": "docs/process/standards/issue-standard.md",
@@ -921,7 +921,7 @@
     {
       "path": "instructions/assistant-core.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "8d271465818f784c1c361fc8f2db936fafd79e8ef10da5cc62cf0807f53ea13c"
+      "sha256": "8ff027a553153d224c661653befcf9af652374771732d896fffe7898a739d8f2"
     },
     {
       "path": "instructions/compute-budget.md",
@@ -1026,12 +1026,12 @@
     {
       "path": "schemas/publication-result.schema.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "16b39b95bb431895537b7fb54b16055e3b552560b7b60072170744dc53657268"
+      "sha256": "594bfab10fd586033d1553d8a6e1b016bf1c246320569e0fc28a6f245a60d70c"
     },
     {
       "path": "schemas/publisher-binding.schema.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "2972a891f49b77000fb5bba0b14604db50964f6e333cf17eb7861ae73e0c11c6"
+      "sha256": "0a35cce91d6506f1e60d918abad2305d02a61d68de35ca3123436420b1ce4d1a"
     },
     {
       "path": "schemas/test-trace.schema.json",
@@ -1181,7 +1181,7 @@
     {
       "path": "scripts/validate-publication-contract.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "4c471a939798799e3bcebe84a8203dda4c70ddccdb8125f30f4365273165aaf6"
+      "sha256": "6af22f8295c5409e2b5e1fc7af95d2072d493ae6dde3c9cb70078ef92c8d2249"
     },
     {
       "path": "scripts/validate-publication-package.py",

@@ -47,8 +47,9 @@ function validate() {
       assert(accepts(range, pkg(dep.slice(scope.length)).version), p.name + ' does not accept ' + dep + ' of this repository');
     }
   }
-  // A project has one copy of Assistant Base, so the Gardener names its own as exact peer, never as dependency.
-  assert.equal(pkg('gardener').peerDependencies[scope + 'assistant-base'], pkg('assistant-base').version);
+  // A project has one copy of Assistant Base, so the Gardener names it as peer, never as dependency. It takes each fitting
+  // version from a first one on; scripts/new-project.cjs tries a new base with the last Gardener on npm.
+  assert.match(pkg('gardener').peerDependencies[scope + 'assistant-base'], /^\^\d+\.\d+\.\d+$/, 'the Gardener takes Assistant Base from a first version on, such as ^0.6.3');
 }
 
 function target(ref, tag) {
@@ -101,6 +102,8 @@ function check() {
     run(folder(name), 'scripts/packed-leak-check.cjs');
   }
 }
+
+module.exports = {accepts};
 
 if (require.main === module) {
   validate();

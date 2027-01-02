@@ -62,6 +62,14 @@ sentences at most) and Next (your following step, or "rest").
 Write `tasks` and `stop` as full Request cards. Send `tasks` a single time, when nothing you
 could do is left; if the answer is "rest", wait for the next ticket.
 
+Three cases that are easy to take for another one:
+
+| Case | Flag | Example |
+|---|---|---|
+| You deliver the last piece, and your list is empty | `default`: the Callback that was asked for, and in it the sentence that your list is empty. `tasks` is only for a message that has nothing else to say | "Result: the page is done. My list is empty." → `default` |
+| Somebody waits for the news | `default`, never `status`, also if nobody asked for a Callback | "The package is out", and another assistant waits for it → `default` |
+| The defect is mended, but it did harm before, or nobody knows whether it did | `stop` if others may have used the thing meanwhile; in doubt `stop` if they use it right now | "Since noon the list was wrong, it is right again", and others worked with it → `stop` |
+
 ## Request card
 
 <details><summary>Request and reply template · v1</summary>

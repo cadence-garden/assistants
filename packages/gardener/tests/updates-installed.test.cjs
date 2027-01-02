@@ -45,3 +45,19 @@ test('the installed Gardener stays read-only: no path in it is given out for wri
   assert.strictEqual(readPath(root, file), path.join(root, file));
   assert.throws(() => readPath(root, '../x'), /Unsafe/);
 });
+
+test('a newer Assistant Base inside the range of the Gardener is offered, one outside it is not', async t => {
+  const semver = require('semver'), BASE = '@cadence-garden/assistant-base', range = require('../package.json').peerDependencies[BASE];
+  const {root, lib} = garden(t), now = semver.minVersion(range).version, newer = semver.inc(now, 'patch'), outside = semver.inc(now, 'minor'), own = '0.1.20';
+  const sum = version => 'sha512-' + version.replaceAll('.', 'x');
+  const write = (file, value) => { fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true}); fs.writeFileSync(path.join(root, file), JSON.stringify(value)); };
+  write(`node_modules/${NAME}/package.json`, {name: NAME, version: own, type: 'module', peerDependencies: {[BASE]: range}});
+  write(`node_modules/${BASE}/package.json`, {name: BASE, version: now});
+  write('package.json', {name: 'garden', version: '0.1.0', private: true, dependencies: {[NAME]: own, [BASE]: now}});
+  write('package-lock.json', {lockfileVersion: 3, packages: {'': {}, [`node_modules/${NAME}`]: {version: own, integrity: 'sha512-g'}, [`node_modules/${BASE}`]: {version: now, integrity: sum(now)}}});
+  const row = (name, version, more = {}) => ({name, version, engines: {node: '>=18'}, dist: {integrity: name === NAME ? 'sha512-g' : sum(version)}, ...more});
+  const rows = {[NAME]: [row(NAME, own, {peerDependencies: {[BASE]: range}})], [BASE]: [now, newer, outside].map(v => row(BASE, v))};
+  const runNpm = args => JSON.stringify(rows[args[1].startsWith(NAME) ? NAME : BASE]);
+  const {checkCandidates} = await lib('daily-updates.mjs'), r = checkCandidates(root, {runNpm});
+  assert.deepStrictEqual([r.state, r.updates.map(u => [u.name, u.current, u.available])], ['updates-available', [[BASE, now, newer]]], JSON.stringify(r));
+});

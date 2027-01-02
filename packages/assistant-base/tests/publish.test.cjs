@@ -35,6 +35,13 @@ function card(text, answer) {
   assert.match(text, /Reply required\W+yes/i);
   assert.match(text, /Callback/);
 }
+// The card after `partial` or `uncertain`: it asks for a look and for nothing else.
+function look(text, answer) {
+  card(text, answer);
+  assert.match(text, /\bkind=look\b/);
+  for (const word of [/\bonly\b/i, /\blook\b/i, /write nothing/i, /\bread\b/i, /\bresult\b/i]) assert.match(text, word);
+  assert.doesNotMatch(text, /publish what the saved request holds/i);
+}
 // Takes away what was saved since `before`, as a stop just before the event leaves it.
 function stopBeforeEvent(w, before) {
   const late = w.events().filter(f => !before.includes(f));
@@ -57,7 +64,7 @@ test('a full request is checked, saved and ready to send', withPython, () => {
     format: {template: 'templates/notes.md', requiredSections: ['Notes'], requiredFields: ['Stage'], allowedLabels: ['news', 'old']},
   });
   const a = w.prepare(input);
-  for (const key of ['requestId', 'state', 'ticket', 'withdrawn', 'received', 'to', 'send', 'place', 'sha256', 'checked', 'notChecked', 'held', 'last', 'result', 'next', 'advice']) assert.ok(Object.hasOwn(a, key), key);
+  for (const key of ['requestId', 'state', 'ticket', 'withdrawn', 'received', 'to', 'send', 'place', 'sha256', 'checked', 'notChecked', 'held', 'last', 'result', 'next', 'advice', 'commitSha256']) assert.ok(Object.hasOwn(a, key), key);
   same([a.requestId, a.state, a.ticket, a.withdrawn, a.to, a.checked, a.notChecked, a.held, a.last, a.result, a.next],
     ['notes-1', 'open', true, false, WRITER, true, null, null, null, null, null]);
   assert.ok(typeof a.advice === 'string' && a.advice);
@@ -173,6 +180,7 @@ test('a second request for the same place has to name the first, be it open or h
 test('a finished request no longer stands in the way', () => {
   const w = world(), a = w.prepare(facts({requestId: 'first-1'}));
   w.result(resultFor(a, 'done'));
+  w.looked({requestId: 'first-1', at: now(), found: 'The new notes.'});
   assert.strictEqual(w.prepare(facts({requestId: 'second-1'})).state, 'open');
 });
 
@@ -323,7 +331,7 @@ test('requests go to requestsTo when it is set, and a result comes from it or fr
   same(world({config: {soleWriter: {writerDirs: ['desk'], requestsTo: RECEIVER}}}).prepare(facts()).to, RECEIVER);
 });
 
-test('a request keeps the address it went to when requestsTo is set or taken away later', () => {
+test('a result of the first receiver counts when requestsTo is set or taken away later', () => {
   const plain = {soleWriter: {writerSessions: [WRITER]}}, other = {soleWriter: {writerSessions: ['example/new-writer'], requestsTo: RECEIVER}};
   for (const [first, later, to] of [[plain, other, WRITER], [other, plain, RECEIVER]]) {
     const w = world({config: first}), a = w.prepare(facts());
@@ -353,7 +361,7 @@ test('requestsTo gives no right to write, and it is a plain setting while the wr
 
 // ---------------------------------------------------------------- result
 
-test('received and question keep the ticket; done and not-done take it off and say what is next', () => {
+test('received, question and done keep the ticket; not-done takes it off; both ends say what is next', () => {
   for (const end of ['done', 'not-done']) {
     const w = world(), a = w.prepare(facts());
     for (const status of ['received', 'question']) {
@@ -363,22 +371,23 @@ test('received and question keep the ticket; done and not-done take it off and s
       assert.ok(b.received && !a.received);
     }
     const given = resultFor(a, end), b = w.result(given);
-    same([b.state, b.ticket, b.last, b.result, b.send, b.next], [end, false, end, given, null, facts().next]);
-    same(w.open(), []);
+    same([b.state, b.ticket, b.last, b.result, b.send, b.next], [end, end === 'done', end, given, null, facts().next]);
+    same(w.open().map(one => [one.requestId, one.state]), end === 'done' ? [[a.requestId, 'done']] : []);
   }
 });
 
-test('after partial or uncertain nothing is sent again, and a later result is taken in', () => {
+test('after partial or uncertain the writer is asked only to look, and a later result is taken in', () => {
   for (const steps of [['partial', 'partial', 'uncertain', 'uncertain', 'done'], ['uncertain', 'partial', 'not-done']]) {
     const w = world(), a = w.prepare(facts());
     steps.forEach((status, i) => {
       const given = resultFor(a, status, status === 'done' ? {} : {reason: `Look number ${i + 1}.`}), b = w.result(given), open = i < steps.length - 1;
-      same([b.state, b.ticket, b.last, b.result, b.send, b.next], [open ? 'open' : status, open, status, given, null, open ? null : facts().next]);
+      same([b.state, b.ticket, b.last, b.result, b.next], [open ? 'open' : status, open || status === 'done', status, given, open ? null : facts().next]);
+      if (open) look(b.send, a); else same(b.send, null);
     });
   }
   const w = world(), a = w.prepare(facts());
   w.result(resultFor(a, 'uncertain'));
-  same([w.status({requestId: a.requestId}).send, w.prepare(facts()).send], [null, null]);
+  for (const again of [w.status({requestId: a.requestId}), w.prepare(facts())]) look(again.send, a);
 });
 
 test('the same result twice saves nothing; another one after the end is refused', () => {
@@ -447,7 +456,8 @@ test('not-done with a sign that a part went out never says that nothing did', ()
 test('the same facts after the end give the old answer and say that it is closed', () => {
   for (const end of ['done', 'not-done', 'withdrawn']) {
     const w = world({config: end === 'withdrawn' ? null : ONE_WRITER}), input = facts(), a = w.prepare(input), [{since}] = w.open();
-    const closed = end === 'withdrawn' ? w.withdraw({requestId: a.requestId, reason: 'No longer needed.'}) : w.result(resultFor(a, end));
+    let closed = end === 'withdrawn' ? w.withdraw({requestId: a.requestId, reason: 'No longer needed.'}) : w.result(resultFor(a, end));
+    if (end === 'done') closed = w.looked({requestId: a.requestId, at: now(), found: 'The new notes.'});
     const before = w.snapshot(), again = w.prepare(input);
     same(without(again, 'advice'), without(closed, 'advice'), end);
     const at = ['since', 'closed', 'nothing new', 'requestId'].map(word => again.advice.indexOf(word === 'since' ? since : word));
@@ -506,7 +516,7 @@ test('an open request stays open until the writer answers the withdrawal', () =>
   same(w.status({requestId: a.requestId}), b);
   same(w.snapshot(), before);
   const c = w.result(resultFor(a, 'done'));
-  same([c.state, c.ticket, c.withdrawn], ['done', false, true]);
+  same([c.state, c.ticket, c.withdrawn], ['done', true, true]);
 });
 
 test('nothing unknown or finished is withdrawn', () => {
@@ -536,7 +546,7 @@ test('status lists what is open, shows one in full and changes nothing', () => {
 
 test('the call: empty forms, an unknown operation, and the station by name', () => {
   const w = world();
-  for (const operation of ['prepare', 'result', 'withdraw', 'status']) {
+  for (const operation of ['prepare', 'result', 'withdraw', 'looked', 'status']) {
     const options = operation === 'result' ? ['--sender', WRITER] : [];
     assert.strictEqual(w.bin(['publish', operation, '--template', ...options]).status, 0, operation);
   }

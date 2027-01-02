@@ -27,6 +27,12 @@ ACTIONS = {'create', 'update', 'comment', 'send', 'draft', 'upload', 'remove', '
 # Keys of method.operations: an intent action (`create`) or a provider action
 # (`item.create`, `board.add_item`, `taxonomy.ensure_labels`). A pattern, not a list.
 OPERATION_KEY = re.compile(r'[a-z]+(\.[a-z]+(_[a-z]+)*)?\Z')
+# Keys of method.secondary: steps that run after a main operation (`release_replace`,
+# `board.add_item`). Underscores are allowed in both parts.
+SECONDARY_KEY = re.compile(r'[a-z]+(_[a-z]+)*(\.[a-z]+(_[a-z]+)*)?\Z')
+AUDIENCES = ('public', 'private')
+FENCE_OPEN = re.compile(r' {0,3}(`{3,}|~{3,})(.*)')
+BACKTICKS = re.compile(r'`+')
 FORMAT_SOURCES = ('template_ref', 'inline', 'template_payload')
 SCHEMAS = Path(__file__).resolve().parents[1] / 'schemas'
 INTERFACES = {'cli', 'api', 'mcp', 'browser'}
@@ -215,6 +221,46 @@ def headings(text):
     return [m.group(2).strip() for m in re.finditer(r'^(#{1,6})\s+(.+?)\s*#*\s*$', text, re.M)]
 
 
+def mask_code(text):
+    """Blank out markdown code so a quoted picture marker is a literal, not a placement.
+
+    Fenced code blocks (``` or ~~~, three or more, any info string; unclosed runs to
+    the end of the content) and inline code spans (a backtick run up to the next run
+    of the same length) become spaces of the same length, so every offset in the
+    result is the offset in the original content. Line breaks are kept. Indented
+    code blocks (four spaces) are not masked: they are scanned like prose.
+    """
+    blank = lambda part: re.sub(r'[^\n]', ' ', part)
+    out, fence = [], None
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip('\r\n')
+        if fence is None:
+            opening = FENCE_OPEN.fullmatch(body)
+            if opening and not (opening.group(1)[0] == '`' and '`' in opening.group(2)):
+                fence = opening.group(1)
+                out.append(blank(line))
+            else:
+                out.append(line)
+            continue
+        out.append(blank(line))
+        closing = re.fullmatch(r' {0,3}(`+|~+)[ \t]*', body)
+        if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
+            fence = None
+    masked = ''.join(out)
+    runs = list(BACKTICKS.finditer(masked))
+    i = 0
+    while i < len(runs):
+        size = len(runs[i].group(0))
+        close = next((j for j in range(i + 1, len(runs)) if len(runs[j].group(0)) == size), None)
+        if close is None:
+            i += 1
+            continue
+        start, end = runs[i].start(), runs[close].end()
+        masked = masked[:start] + blank(masked[start:end]) + masked[end:]
+        i = close + 1
+    return masked
+
+
 def validate_request(request, base=Path('.')):
     """Return the placement plan, or raise ContractError with every precise error found."""
     errors = []
@@ -255,8 +301,11 @@ def validate_request(request, base=Path('.')):
         by_id[mid] = item
         check_file(item, f'media {mid}', base, errors, 'media_hash_mismatch')
 
+    fmt = request['format'] if isinstance(request['format'], dict) else {}
+    # Markers inside markdown code are quoted literals; other markup is scanned whole.
+    scanned = mask_code(text) if fmt.get('markup') in (None, 'markdown') else text
     plan, seen = [], set()
-    for match in MARKER.finditer(text):
+    for match in MARKER.finditer(scanned):
         mid = match.group(1)
         if mid in seen:
             errors.append({'code': 'duplicate_marker', 'detail': f'{{{{media:{mid}}}}} appears more than once'})
@@ -271,7 +320,6 @@ def validate_request(request, base=Path('.')):
         if mid not in seen:
             errors.append({'code': 'media_without_marker', 'detail': f'media {mid} has no {{{{media:{mid}}}}} marker in the content'})
 
-    fmt = request['format'] if isinstance(request['format'], dict) else {}
     sources = [k for k in FORMAT_SOURCES if k in fmt]
     if len(sources) != 1:
         errors.append({'code': 'malformed', 'detail': 'format needs exactly one of template_ref, inline or template_payload'
@@ -336,6 +384,18 @@ def validate_binding(binding):
                 errors.append({'code': 'malformed', 'detail': f'method.operations.{action} is neither an intent action nor a provider action key (word or word.word_with_underscores)'})
             if not isinstance(operation, str) or not operation.strip():
                 errors.append({'code': 'malformed', 'detail': f'method.operations.{action} is empty'})
+    secondary = method.get('secondary', {})
+    if not isinstance(secondary, dict):
+        errors.append({'code': 'malformed', 'detail': 'method.secondary must be a mapping'})
+        secondary = {}
+    for name, step in secondary.items():
+        if not isinstance(name, str) or not SECONDARY_KEY.match(name):
+            errors.append({'code': 'malformed', 'detail': f'method.secondary.{name} is not a secondary operation key (word_with_underscores or word.word_with_underscores)'})
+        step = step if isinstance(step, dict) else {}
+        if not isinstance(step.get('operation'), str) or not step['operation'].strip():
+            errors.append({'code': 'malformed', 'detail': f'method.secondary.{name}.operation is empty'})
+        if not isinstance(operations, dict) or not isinstance(step.get('after'), str) or step['after'] not in operations:
+            errors.append({'code': 'malformed', 'detail': f'method.secondary.{name}.after names no operation'})
     if not isinstance(method.get('verify'), str) or not method['verify'].strip():
         errors.append({'code': 'malformed', 'detail': 'method.verify (the read that proves a write) is required'})
     if fmt.get('media') not in MEDIA_MODES or not fmt.get('markup'):
@@ -344,6 +404,9 @@ def validate_binding(binding):
         errors.append({'code': 'malformed', 'detail': 'status must be verified, carried or unverified'})
     if binding['learned_from'] not in LEARNED_FROM:
         errors.append({'code': 'malformed', 'detail': 'learned_from must be requester, gardener, user or migration'})
+    audience = binding.get('audience', 'public')
+    if audience not in AUDIENCES:
+        errors.append({'code': 'malformed', 'detail': 'audience must be public or private'})
     evidence = binding['evidence'] if isinstance(binding['evidence'], list) else None
     if evidence is None:
         errors.append({'code': 'malformed', 'detail': 'evidence must be a list'})
@@ -357,7 +420,7 @@ def validate_binding(binding):
             err['code'] = 'secret_in_binding'
     if errors:
         raise ContractError(errors)
-    return {'ok': True, 'id': binding['id'], 'status': binding['status']}
+    return {'ok': True, 'id': binding['id'], 'status': binding['status'], 'audience': audience}
 
 
 def main(argv):

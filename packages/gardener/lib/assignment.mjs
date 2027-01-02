@@ -3,6 +3,7 @@
 // .local/gardener/assignments/<digest>.json. The authoritative copy is the linked
 // ticket history; every record field can be rebuilt from it. Nothing here sends,
 // wakes or executes anything: transport is a project binding.
+import {isTime} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -14,7 +15,7 @@ import {knownRoleIds,roleKey} from './role.mjs';
 import {loadInstalledPlant} from './plant-package.mjs';
 import {withAssistants} from './installed-assistants.mjs';
 import {differing,cardDiffering,otherContent,sameContent} from './known-key.mjs';
-import {Marks,askDiffers,sameAsk,nodesOf,itemOf,matterOf,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
+import {Marks,askDiffers,sameAsk,nodesOf,itemOf,sameOffer,ownWord,wordOn,isWord,plainWords,markFromMatter,giveWord,OWN_FIELDS,TEXT_A,TEXT_B,TEXT_B_WORD,TEXT_D} from './mark.mjs';
 import {validatePreferences,ticketPreferences} from './preferences.mjs';
 import {testHandoff} from './execution-mode.mjs';
 import {delegationTrace,validDelegation,queueBinding,historyBinding,boundCheckpoint,DEFAULT_REWORK_LIMIT} from './delegation-unit.mjs';
@@ -136,7 +137,7 @@ export function validateDelegation(ticket,{parentIntent,upstream}={}){
  if(t.reworkLimit!==undefined&&(!Number.isInteger(t.reworkLimit)||t.reworkLimit<0))
   invalid.push('reworkLimit');
  // An explicitly agreed checkpoint: when, the one action then, and who agreed it.
- if(t.checkpoint!==undefined&&(!t.checkpoint||typeof t.checkpoint!=='object'||!text(t.checkpoint.action)||!text(t.checkpoint.agreedBy)||!text(t.checkpoint.at)||Number.isNaN(Date.parse(t.checkpoint.at))||Object.keys(t.checkpoint).some(k=>!['at','action','agreedBy'].includes(k))))invalid.push('checkpoint: {at (ISO time), action, agreedBy}');
+ if(t.checkpoint!==undefined&&(!t.checkpoint||typeof t.checkpoint!=='object'||!text(t.checkpoint.action)||!text(t.checkpoint.agreedBy)||!text(t.checkpoint.at)||!isTime(t.checkpoint.at)||Object.keys(t.checkpoint).some(k=>!['at','action','agreedBy'].includes(k))))invalid.push('checkpoint: {at (ISO time), action, agreedBy}');
  // Owner preferences the sender passes down; absent means the sender's own are attached.
  if(t.preferences!==undefined)invalid.push(...validatePreferences(t.preferences));
  // A curated handoff to a successor delegate: the five parts only, no user-addressed text.
@@ -356,7 +357,7 @@ export function confirmQueued({project,requestId,receiver,assignment,confirmedAt
   return same?{ok:true,status:'already-confirmed',confirmation,responsibility:'receiver',writes:[],...(record.trace?{trace:record.trace}:{})}:{ok:false,status:'confirmation-mismatch',requestId,recorded:record.confirmation,writes:[]};
  }
  // The examples of a command, copied as they stand, confirm nothing.
- const invalid=[['assignment: the address of its session',!placeholder(assignment)],['confirmedAt: an ISO time',!Number.isNaN(Date.parse(confirmedAt))],['evidence',!placeholder(evidence)]].filter(([,ok])=>!ok).map(([k])=>k);
+ const invalid=[['assignment: the address of its session',!placeholder(assignment)],['confirmedAt: an ISO time',isTime(confirmedAt)],['evidence',!placeholder(evidence)]].filter(([,ok])=>!ok).map(([k])=>k);
  if(invalid.length)return {ok:false,status:'returned-unexecuted',missing:[],invalid,requestId,writes:[]};
  record.confirmation=confirmation;
  record.history.push({id:`${requestId}:queued`,event:'queued',requestId,at:confirmedAt,evidence:evidence||assignment,owner:receiver});
@@ -436,7 +437,7 @@ function eventWay(event,state,record,prior){
 // free-text `question` is wrapped into a card by this (receiving) Gardener.
 export function recordEvent({project,requestId,event}){
  const root=projectRoot(project),e=event&&typeof event==='object'?event:{};
- const missing=[['requestId',requestId],['event.id',e.id],['event.event',e.event],['event.requestId',e.requestId],['event.evidence',e.evidence],['event.at',e.at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const missing=[['requestId',requestId],['event.id',e.id],['event.event',e.event],['event.requestId',e.requestId],['event.evidence',e.evidence],['event.at',e.at]].filter(([k,v])=>!text(v)||k==='event.at'&&!isTime(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,changed:false,writes:[]};
  if(!EVENTS.includes(e.event))return {ok:false,status:'unknown-event',event:e.event,allowed:EVENTS,changed:false,writes:[]};
  if(e.questionCard!==undefined&&e.event!=='blocked')return {ok:false,status:'returned-unexecuted',missing:[],invalid:['questionCard: only a blocked event carries a question card'],changed:false,writes:[]};
@@ -608,7 +609,7 @@ export const PERSON='the person';
 // What an answer lacks to be the person's own answer to what was asked. A receipt without a time only
 // asks for some time of the answer.
 const personAnswerGaps=(given,asked)=>[[given?.decided_by===PERSON,'decided_by: "the person"'],[given?.level==='red','level: "red"'],[text(given?.text),'text: the words of the person'],[text(given?.reading),'reading: how you understand them'],
- [Number.isNaN(Date.parse(asked.at))?!Number.isNaN(Date.parse(given?.answered_at)):Date.parse(given?.answered_at)>=Date.parse(asked.at),`answered_at: the full time, not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
+ [isTime(given?.answered_at)&&(Number.isNaN(Date.parse(asked.at))||Date.parse(given?.answered_at)>=Date.parse(asked.at)),`answered_at: the full time, not before the question (${asked.at})`]].filter(([ok])=>!ok).map(([,name])=>name);
 // `by`: the command that records what was asked; `field`: where it takes the answer; `below`: another
 // Gardener is above, so that nobody is asked from here.
 export function needsPerson(root,cards,ids,{given,by='assignment-escalate',field='cardAnswer',below=false}={}){
@@ -632,7 +633,7 @@ export const askedInChat=card=>text(card?.asked_in_chat?.words)&&!Number.isNaN(D
 // closed: the card is not for the person alone, or the project does not take the chat.
 export function askInChat(root,card,words,at){
  if(!card.red_reason||!chatOpen(root))return null;
- const missing=[['askedInChat',text(words)],['at',text(at)&&!Number.isNaN(Date.parse(at))]].filter(([,ok])=>!ok).map(([k])=>k);
+ const missing=[['askedInChat',text(words)],['at',isTime(at)]].filter(([,ok])=>!ok).map(([k])=>k);
  if(missing.length)return {missing};
  card.asked_in_chat={words,at};
  return {asked:card.asked_in_chat};
@@ -715,7 +716,7 @@ function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,que
  let given=cardAnswer??incoming?.answer;
  if(Number.isInteger(given?.supersedes))given={...given,supersedes:String(given.supersedes)};
  if(given===undefined||given===null){
-  const missing=[['requestId',requestId],['question',question],['answer',answer],['answeredBy',answeredBy],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+  const missing=[['requestId',requestId],['question',question],['answer',answer],['answeredBy',answeredBy],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
   if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
   const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
   const open=assignmentState(record).openQuestion,entry=record.history.find(h=>h.id===question),waits=h=>h?.questionCard&&!h.answeredV1&&!h.questionCard.answer&&!h.questionCard.closure;
@@ -752,7 +753,7 @@ function relayTo({project,requestId,question,answer,answeredBy,at,cardAnswer,que
   return {ok:true,status:'answer-relayed',to:owner,state:assignmentState(record),relay:{to:owner,requestId,question,answer},...(linked.length?{linked}:{}),...skippedRecords(skipped),record:file,writes};
  }
  let plain=text(answer)?answer:text(given?.text)?given.text:null,by=text(answeredBy)?answeredBy:given?.decided_by;
- const missing=[['requestId',requestId],['question',question],['answer',plain],['answeredBy',by],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const missing=[['requestId',requestId],['question',question],['answer',plain],['answeredBy',by],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  const invalid=answerProblems(given);
  // Two texts for one answer: only one could be saved.
  if(cardAnswer&&text(answer)&&text(given.text)&&answer!==given.text)invalid.push('answer: differs from cardAnswer.text; give the words once');
@@ -877,7 +878,8 @@ export function validateQuestionCard(card){
  if(card.red_reason!==null&&!isWord(card.red_reason))missing.add('red_reason');
  if(text(card.kind)&&!KINDS.includes(card.kind))missing.add('kind');
  if(text(card.request_id)&&!ID.test(card.request_id))missing.add('request_id');
- if(card.holding&&typeof card.holding==='object'&&card.holding.answer_by!==undefined&&Number.isNaN(Date.parse(card.holding.answer_by)))missing.add('holding.answer_by');
+ if(card.holding&&typeof card.holding==='object'&&card.holding.answer_by!==undefined&&!isTime(card.holding.answer_by))missing.add('holding.answer_by');
+ if(text(card.asked_in_chat?.at)&&!isTime(card.asked_in_chat.at))missing.add('asked_in_chat.at');
  for(const k of ['chain','additions','linked_askers','answer_notes','answer_history'])if(card[k]!==undefined&&!Array.isArray(card[k]))missing.add(k);
  return {ok:!missing.size,request_id:check.request_id,missing:[...missing].sort()};
 }
@@ -920,7 +922,7 @@ function answerProblems(a){
  if(!LEVELS.includes(a.level))bad.push('answer.level');
  if(typeof a.reversible!=='boolean')bad.push('answer.reversible');
  else if(a.level==='yellow'&&!a.reversible)bad.push('answer.reversible (a yellow answer needs a reversible option or stub)');
- if(text(a.answered_at)&&Number.isNaN(Date.parse(a.answered_at)))bad.push('answer.answered_at');
+ if(text(a.answered_at)&&!isTime(a.answered_at))bad.push('answer.answered_at');
  if(!Number.isInteger(a.revision)||a.revision<1)bad.push('answer.revision');
  else if(a.revision>1&&!text(a.supersedes)&&!Number.isInteger(a.supersedes))bad.push('answer.supersedes');
  return bad;
@@ -961,13 +963,13 @@ function ownedAreas(root,record){
  return [...new Set([record.ticket?.scope,...ids].filter(text))];
 }
 
-// Dedup: an open card of the same matter with the same dedup_key held by this receiving owner, or else the latest
+// Dedup: an open card of the same question (the rule of Assistant Base, not the key on the card) held by this receiving owner, or else the latest
 // closed one. The key alone, written by the asker, links nothing. Scoped to one holder's ledger; never spans parents.
 export function openQuestionByKey(root,holder,node,skipped,marks=marksOf(projectRoot(root))){
  const base=projectRoot(root),records=ledger(base,skipped);let closed=null;
  for(const record of records)for(const h of record.history||[]){
   if(h.event!=='blocked'||!h.questionCard||linkOf(marks,h)||h.reusedFrom||h.answeredV1||h.holder!==holder)continue;
-  if(h.questionCard.request_id===node.id?!sameAsk({id:node.id,card:h.questionCard},node):h.questionCard.dedup_key!==node.card.dedup_key||matterOf(record,h)!==node.matter)continue;
+  if(h.questionCard.request_id===node.id?!sameAsk({id:node.id,card:h.questionCard},node):!sameOffer({record,entry:h,card:h.questionCard},node))continue;
   const match={requestId:record.requestId,eventId:h.id,request_id:h.questionCard.request_id,holder,card:h.questionCard};
   if(!cardClosed(h.questionCard))return {...match,state:'open'};
   if(!h.questionCard.answer)continue;
@@ -1100,7 +1102,7 @@ function receiveCard(root,record,e){
 // Holder forwards a card to the owner of another area: one `area` hop recorded on
 // its card and handed to that owner's own ledger; nothing is relayed to its caller.
 export function forwardAreaHop({project,requestId,question,owner,context,at}){
- const root=projectRoot(project),missing=[['requestId',requestId],['question',question],['owner',owner],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const root=projectRoot(project),missing=[['requestId',requestId],['question',question],['owner',owner],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  const entry=record.history.find(h=>h.id===question&&h.questionCard);
@@ -1117,7 +1119,7 @@ export function forwardAreaHop({project,requestId,question,owner,context,at}){
 // Past answer_by the asker resumes once on stub_if_unanswered and records it; with
 // no stub the step stays held and is reported. The relay never times a card out.
 export function resumeOnStub({project,requestId,question,at}){
- const root=projectRoot(project),missing=[['requestId',requestId],['question',question],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const root=projectRoot(project),missing=[['requestId',requestId],['question',question],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
  const entry=record.history.find(h=>h.id===question&&h.questionCard),open=assignmentState(record).openQuestion;
@@ -1153,7 +1155,7 @@ function escalate({project,requestId,question,bindings,level:wanted,item,receipt
  // What is sent with the word has to be whole, before the word is saved.
  if(redReason!==undefined){
   const lacks=[...(words!==undefined&&chatOpen(root)?[['askedInChat',words]]:[]),...(receipt?[['receipt.publisher_receipt',receipt.publisher_receipt],['receipt.readback.item',receipt.readback?.item],['receipt.readback.mark',receipt.readback?.mark]]:[])].filter(([,v])=>!text(v)).map(([k])=>k);
-  if((words!==undefined||receipt)&&(!text(at)||Number.isNaN(Date.parse(at))))lacks.push('at');
+  if((words!==undefined||receipt)&&!isTime(at))lacks.push('at');
   if(lacks.length)return {ok:false,status:'returned-unexecuted',missing:lacks,changed:false,writes:[]};
  }
  const card=entry.questionCard,marks=marksOf(root,[record]),node=marks.nodeOf(entry),clock=()=>new Date().toISOString();
@@ -1204,7 +1206,7 @@ function escalate({project,requestId,question,bindings,level:wanted,item,receipt
  const request={request_id:card.request_id,publisher:{action:'mark',item:target,mark:shownMark,readbackRequired:true,question_cards},
   question:{decision:card.question,options:card.options||[],default:card.recommendation,where_looked:card.sources_checked}};
  if(receipt===undefined)return {ok:true,...seen,status:'publisher-request',request,changed:false,writes:[],next:'Send this request to Publisher; record the escalation only after its readback (assignment-escalate with receipt).'};
- const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['receipt.readback.mark',receipt?.readback?.mark],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&Number.isNaN(Date.parse(v))).map(([k])=>k);
+ const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['receipt.readback.mark',receipt?.readback?.mark],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  if(rMissing.length)return {ok:false,...seen,status:'returned-unexecuted',missing:rMissing,writes:[]};
  if(receipt.readback.item!==target||receipt.readback.mark!==shownMark){
   const g=attentionGap(root,record,card,level,'readback',at,{expected:{item:target,mark:shownMark},received:receipt.readback,publisher_receipt:receipt.publisher_receipt});
@@ -1277,7 +1279,7 @@ export const CARD_CLOSURES=Object.freeze(['returned-unexecuted','closed-unanswer
 // person declined to answer (its yellow answer stands). Records the closure only;
 // the mark is cleared through clearHumanMark.
 export function closeQuestionCard({project,requestId,question,state,reason,at}){
- const missing=[['requestId',requestId],['question',question],['state',state],['reason',reason],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const missing=[['requestId',requestId],['question',question],['state',state],['reason',reason],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  if(!CARD_CLOSURES.includes(state))return {ok:false,status:'returned-unexecuted',missing:[],invalid:[`state: ${CARD_CLOSURES.join(', ')}`],writes:[]};
  const root=projectRoot(project),record=readAssignment(root,requestId);if(!record)return {ok:false,status:'unknown-request',requestId,writes:[]};
@@ -1326,7 +1328,7 @@ export function clearHumanMark({project,requestId,question,bindings,receipt,at})
  }
  const request={request_id:card.request_id,publisher};
  if(receipt===undefined)return {ok:true,status:'publisher-request',request,changed:false,writes:[],next:'Send this request to Publisher; record it only after its readback (assignment-clear with receipt).'};
- const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['at',at]].filter(([,v])=>!text(v)).map(([k])=>k);
+ const rMissing=[['receipt.publisher_receipt',receipt?.publisher_receipt],['receipt.readback.item',receipt?.readback?.item],['at',at]].filter(([k,v])=>!text(v)||k==='at'&&!isTime(v)).map(([k])=>k);
  if(kind==='lower'&&!text(receipt?.readback?.mark))rMissing.push('receipt.readback.mark');
  if(rMissing.length)return {ok:false,status:'returned-unexecuted',missing:rMissing,writes:[]};
  const expected={item:he.item,mark:kind==='clear'?null:publisher.mark};

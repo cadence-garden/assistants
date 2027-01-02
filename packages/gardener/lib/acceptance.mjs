@@ -2,6 +2,7 @@
 // exact checked revision. The same revision redelivered reuses the saved one and
 // posts nothing; a new revision is checked again against the original criteria.
 // Earlier dispositions are never edited. CI and reviews complement, never replace.
+import {isTime} from './plain-input.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -252,7 +253,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   if(!Number.isInteger(a.revision)||a.revision<1)missing.push('answer.revision');
  }
  // A time that cannot be read would let an answer from before the asking pass.
- const raised=humanEscalation?.raised_at??(receiving?at:null);if(raised!==null&&Number.isNaN(Date.parse(raised)))missing.push('humanEscalation.raised_at');
+ const raised=humanEscalation?.raised_at??(receiving?at:null);if(raised!==null&&!isTime(raised))missing.push('humanEscalation.raised_at');
  if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
  const record=readAssignment(root,requestId),d=record?.dispositions?.findLast(x=>x.revision===revision&&x.questionCard&&(!cardId||x.questionCard.request_id===cardId));
  if(!d)return {ok:false,status:'unknown-question',requestId,revision,writes:[]};
@@ -290,12 +291,20 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const escalation=humanEscalation&&typeof humanEscalation==='object'?humanEscalation:card.human_escalation;
  // Below another Gardener the record of the chat comes down with the answered card.
  const above=record.parent&&incoming?.request_id===card.request_id?askedInChat(incoming):null;
- // A reason that stands only on the card from above counts as well. Nothing of this is saved after a refusal.
+ // A reason that stands only on the card from above counts as well. After a refusal only this word is saved, nothing else.
  const cardBefore=structuredClone(card);
- if(incoming?.request_id===card.request_id&&incoming.red_reason&&!wordOn(card)){card.red_reason=isWord(incoming.red_reason)?incoming.red_reason:'authority';card.red_reason_said={by:record.callbacks?.route??'above',at:new Date().toISOString()};if(incoming.red_from&&typeof incoming.red_from==='object')card.red_from=structuredClone(incoming.red_from);}
+ const came=incoming?.request_id===card.request_id&&Boolean(incoming.red_reason)&&!wordOn(card);
+ if(came){card.red_reason=isWord(incoming.red_reason)?incoming.red_reason:'authority';card.red_reason_said={by:record.callbacks?.route??'above',at:new Date().toISOString()};if(incoming.red_from&&typeof incoming.red_from==='object')card.red_from=structuredClone(incoming.red_from);}
+ const refused=result=>{
+  if(!came||result.changed)return result;
+  const said=Object.fromEntries(['red_reason','red_reason_said','red_from'].filter(k=>Object.hasOwn(card,k)).map(k=>[k,card[k]]));
+  for(const k of Object.keys(card))delete card[k];
+  const file=saveAssignment(root,(Object.assign(card,cardBefore,said),record));
+  return {...result,detail:`${result.detail?result.detail+' ':''}That only the person decides is saved on the question, the answer is not.`,changed:true,writes:[file]};
+ };
  // Below another Gardener the person's answer is the one that came down with the card.
  const sent=record.parent&&incoming?.request_id===card.request_id&&marks.mark(node)?incoming.answer:null;
- if(sent){const other=otherThanAbove(card,a,sent,'Send them unchanged in answer.',{requestId,resume:null});if(other)return other;}
+ if(sent){const other=otherThanAbove(card,a,sent,'Send them unchanged in answer.',{requestId,resume:null});if(other)return refused(other);}
  const current=card.answer;
  const old=oldNumber(current,a,{requestId,request_id:card.request_id},card.answer_history);
  if(!old?.repeated){
@@ -306,7 +315,7 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   const refusal=answerGate(root,marks,node,{ids:{request_id:card.request_id},given:a,redReason,otherMatter,who:record.ticket.caller,by:'accept-answer',field:'answer',ask:'`accept-answer` and `askedInChat`, or with the receipt'});
   // The Gardener above does not know the new word yet: the same event, with the word, brings it there.
   if(refusal?.changed&&record.parent)return {...refusal,detail:refusal.detail+' Below another Gardener, send assignmentEvent to your caller Gardener instead.',assignmentEvent:{to:record.parent.link,requestId:record.parent.requestId,event:{id:`${card.request_id}:blocked`,event:'blocked',requestId:record.parent.requestId,evidence:record.ticket.sourceIssue||card.origin?.item,at,owner:record.ticket.caller,question:card.question,questionCard:card}},resume:null};
-  if(refusal)return {...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' If it came down already, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null};
+  if(refusal)return refused({...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' If it came down already, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null});
  }
  if(old?.refusal)return {...old.refusal,resume:null};
  const unsaved=old?[...(text(redReason)&&!marks.active(node)?.own?['red_reason']:[]),...(humanEscalation&&typeof humanEscalation==='object'&&!sameContent(humanEscalation,cardBefore.human_escalation)?['humanEscalation']:[]),...(above&&!sameContent(above,cardBefore.asked_in_chat)?['questionCard.asked_in_chat']:[])]:[];

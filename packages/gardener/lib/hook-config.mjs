@@ -9,6 +9,7 @@
 // can also make the change from their own terminal (`hooks config writer|waiver|runner|set|unset`),
 // which Assistant Base's config guard keeps assistants from running. Rules and validation come
 // from Assistant Base (hooks/config-rules.cjs, hooks/owner-approval.cjs).
+import {readText} from './plain-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -27,7 +28,7 @@ function baseModule(root, packageDir, name) {
 export const configRules = (root, packageDir) => baseModule(root, packageDir, 'config-rules.cjs');
 const approvals = (root, packageDir) => baseModule(root, packageDir, 'owner-approval.cjs');
 
-export const readConfig = root => { try { return JSON.parse(fs.readFileSync(path.join(root, HOOK_CONFIG), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw Error(`${HOOK_CONFIG}: ${e.message}`); } };
+export const readConfig = root => { try { return JSON.parse(readText(path.join(root, HOOK_CONFIG))); } catch (e) { if (e.code === 'ENOENT') return {}; throw Error(`${HOOK_CONFIG}: ${e.message}`); } };
 
 // The writer folders as written in the config (relative to the garden).
 export const writerFolders = root => { const sw = readConfig(root).soleWriter || {}; return Array.isArray(sw.writerDirs) ? sw.writerDirs : []; };
@@ -101,7 +102,7 @@ function changeConfig(root, packageDir, {args = [], flags = {}, now = new Date()
     const p = a.propose(root, change, {now, proposer: process.env.CLAUDE_CODE_HOST_SESSION_ID || null});
     const reply = p.reply || `\u0414\u0430 ${p.code}`;
     return {ok: true, state: 'proposed', code: p.code, summary: p.summary, question: p.question, reply, expires: p.expires,
-      next: `As the top assistant, put this question in your wrap-up box as its ask, with one reply button labelled "\u0414\u0430" (one tap from the phone or the desktop counts as the person's word), and say nothing else after it; without a wrap-up box, make it the last paragraph of your message. Show no code. A delegate sends the question to its parent in a card instead. Only when the person wants to answer from another session, name "${reply}": it counts in any session.`};
+      next: `As the top assistant, put this question in your wrap-up box as its ask, with one reply button that says a plain yes in the language the person writes in, for example "Yes" or "\u0414\u0430" (the word must be one of these two or another one that hooks/owner-approval.cjs of Assistant Base knows; one tap from the phone or the desktop counts as the person's word), and say nothing else after it; without a wrap-up box, make it the last paragraph of your message. Show no code. A delegate sends the question to its parent in a card instead. Only when the person wants to answer from another session, name "${reply}": it counts in any session.`};
   }
   const change = changeFrom(root, args, flags);
   if (!change) return {ok: false, error: USAGE};

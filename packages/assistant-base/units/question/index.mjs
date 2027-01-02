@@ -13,7 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
 import { alone, chain } from '../store/v1/index.mjs';
+import sameness from '../../lib/same-question.cjs';
 
+const { sameMatter, sameQuestion } = sameness;
 const LIVE = ['asked', 'needs-judgment', 'passed-on', 'waiting', 'ask-person', 'linked'];
 const DEPTH = 8, NESTED = 3;
 const QUESTION = ['requestId', 'correlationId', 'upstreamRequestId', 'question', 'kind', 'item', 'area', 'options', 'recommendation', 'holding', 'sourcesChecked', 'redReason'];
@@ -220,11 +222,8 @@ const marked = card => card.limit !== null || (card.about !== null && marked(car
 const isSkipped = (card, address) => card.skipped.some(one => one.address === address);
 // The one who sent this card as a call or a cancellation.
 const lastOf = card => card.chain.at(-1)?.address ?? card.callback.address;
-const dedupKey = ({ item, area, question }) => sha(`${item}|${area}|${question.toLowerCase().replace(/\s+/g, ' ').trim()}`);
-// The matter of a question: these three values, whatever else its card says.
-const plainWords = value => value.toLowerCase().replace(/\s+/g, ' ').trim();
-const sameMatter = (a, b) => ['item', 'area', 'question'].every(name => plainWords(a[name]) === plainWords(b[name]));
-const sameQuestion = (a, b) => dedupKey(a) === dedupKey(b) && same(a.sourcesChecked, b.sourcesChecked) && a.redReason === b.redReason;
+// Whether an answer to `q` goes back over this address from here.
+const goesBackTo = (q, address) => !q.own && [q.card.callback, ...q.card.chain.slice(0, q.hop ?? q.card.chain.length)].some(one => one.address === address);
 
 // ---- what is saved ----
 
@@ -236,6 +235,14 @@ function load(dir) {
   for (const event of events) for (const [id, saved] of Object.entries(event.changed)) questions.set(id, saved);
   return { count: events.length, questions };
 }
+
+// The chats that this station knows as gone, from whatever question: address -> { seen, successor }. One with a successor wins.
+function goneIn(questions) {
+  const gone = new Map();
+  for (const q of questions) for (const [address, one] of Object.entries(q.gone)) if (!gone.get(address)?.successor) gone.set(address, one);
+  return gone;
+}
+export const goneChats = dir => goneIn(load(dir).questions.values());
 
 class Station {
   constructor({ dir, me, up, down, now, permissions = null }) {
@@ -271,9 +278,18 @@ class Station {
   answer(q) {
     const { holding } = q.card.question;
     return structuredClone({
-      requestId: q.id, state: q.state, messages: [q, ...q.shows.map(id => this.questions.get(id))].flatMap(one => one.out), judgment: q.state === 'needs-judgment' ? this.judgment(q) : null,
+      requestId: q.id, state: q.state, messages: [q, ...q.shows.map(id => this.questions.get(id))].flatMap(one => one.out.filter(({ to }) => !one.gone[to])), judgment: q.state === 'needs-judgment' ? this.judgment(q) : null,
       goesOn: q.own && q.state === 'answered' ? { ...holding, answer: q.card.answer, correction: q.card.correction } : null, conflict: q.conflict, linkedTo: q.linkedTo,
     });
+  }
+
+  // The address counts at the moment of sending: what another question recorded as gone holds for this one too.
+  turnAway(q) {
+    const known = goneIn(this.questions.values());
+    for (let next; (next = q.out.find(({ to }) => known.has(to) && !q.gone[to]));) {
+      const { to } = next, one = known.get(to);
+      if (goesBackTo(q, to) || (q.to === to && q.called.includes(to))) OPERATIONS.gone(this, { requestId: q.id, address: to, ...one }); else q.gone[to] = one;
+    }
   }
 
   // The word that this station knows for the same matter, although the question itself says `null`. A question that
@@ -700,7 +716,7 @@ const OPERATIONS = {
     need(['archived', 'deleted', 'unknown'].includes(seen), `seen: ${seen} does not mean that the chat is gone`);
     need(successor === null || (text(successor) && successor !== address), 'successor: neither another address nor null');
     if (same(q.gone[address], { seen, successor })) return q.id;
-    const back = !q.own && [card.callback, ...card.chain.slice(0, q.hop ?? card.chain.length)].some(one => one.address === address);
+    const back = goesBackTo(q, address);
     const called = q.to === address && q.called.includes(address);
     need(back || called, `${address} is not on the way of ${q.id} at this station`);
     q.gone[address] = { seen, successor };
@@ -771,9 +787,13 @@ export async function step({ dir, me, up, down, op, input, now, permissions } = 
     if (op === 'status') {
       if (!Object.keys(input).length) return [...s.questions.values()].filter(q => LIVE.includes(q.state)).map(({ id, state, linkedTo }) => ({ requestId: id, state, linkedTo }));
       form(input, ['requestId'], 'input');
-      return s.answer(s.get(input.requestId));
+      const q = s.get(input.requestId);
+      s.turnAway(q);
+      s.save('gone', q.id);
+      return s.answer(q);
     }
     const id = OPERATIONS[op](s, structuredClone(input));
+    for (const q of s.questions.values()) if (q.id === id || !same(q.out, s.before.get(q.id)?.out)) s.turnAway(q);
     s.save(op, id);
     return s.answer(s.get(id));
   });
