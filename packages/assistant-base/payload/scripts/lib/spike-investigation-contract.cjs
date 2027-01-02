@@ -122,13 +122,4 @@ async function runInvestigation({ assignment, records = {}, dispatch, checkpoint
   return { ...state, ...route, readyForHumanDecision: route.readyForHumanDecision && !state.unfinished.length };
 }
 module.exports = { digest, roleOrder, validateContribution, validateSpikeResearchReceipt, researchRoute, researchRecord, pocGate, runInvestigation };
-if (require.main === module) {
-  (async () => {
-    try {
-      const request = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
-      const checks = { researchRoute, researchRecord, pocGate };
-      if (!Object.hasOwn(checks, request.check)) throw new Error('Unknown check');
-      process.stdout.write(JSON.stringify(checks[request.check](request.input)) + '\n');
-    } catch (e) { process.stderr.write(e.message + '\n'); process.exitCode = 1; }
-  })();
-}
+if (require.main === module) require('./check-program.cjs').runChecks(__filename, { researchRoute, researchRecord, pocGate });

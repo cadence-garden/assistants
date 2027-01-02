@@ -116,7 +116,7 @@
     }
   ],
   "budget": {
-    "maxCoreBytes": 3840,
+    "maxCoreBytes": 4096,
     "maxCoreResources": 1,
     "maxModuleBytes": 4096
   },
@@ -134,9 +134,13 @@
       "source": "cadence-garden/assistants",
       "url": "https://github.com/cadence-garden/assistants",
       "updatedAt": "2027-01-02T00:00:00Z",
-      "revision": "sha256:8a0b0b37a3c99becef6e2416cb0734044294fd2f7056f707d9ce2314d091bf09"
+      "revision": "sha256:02f4398aa3dc270b540b0473d118fe7eb61ee23e832d87cc962c79875407f587"
     },
     "priorRevisions": [
+      {
+        "revision": "sha256:8a0b0b37a3c99becef6e2416cb0734044294fd2f7056f707d9ce2314d091bf09",
+        "note": "Definition of Assistant Base 0.6.3; superseded by the rule on an answer with a next step."
+      },
       {
         "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5",
         "note": "Definition of Assistant Base 0.6.2; superseded by publish looked and the address at sending."
@@ -196,7 +200,7 @@
       {
         "layer": "public",
         "owner": "@cadence-garden/assistant-base",
-        "version": "0.6.3",
+        "version": "0.6.4",
         "sources": [
           "cadence-garden/assistant-base"
         ],

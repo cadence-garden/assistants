@@ -1,0 +1,123 @@
+{
+ "blocks": [
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/question.block.json",
+   "call": [
+    "question",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/inbox.block.json",
+   "call": [
+    "inbox",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/helper.block.json",
+   "call": [
+    "helper",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/effect.block.json",
+   "call": [
+    "effect",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/release.block.json",
+   "call": [
+    "release",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "units/command/blocks/publish.block.json",
+   "call": [
+    "publish",
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "bin/cadence-assistant-base.cjs",
+   "language": "node",
+   "description": "lib/ticket-check.block.json",
+   "call": [
+    "ticket-check",
+    "<input>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "payload/scripts/project-context.py",
+   "language": "python",
+   "description": "payload/scripts/project-context.block.json",
+   "call": [
+    "<input>"
+   ]
+  },
+  {
+   "program": "payload/scripts/validate-publication-contract.py",
+   "language": "python",
+   "description": "payload/scripts/validate-publication-contract.block.json",
+   "call": [
+    "<operation>",
+    "<input>"
+   ]
+  },
+  {
+   "program": "payload/scripts/validate-publication-package.py",
+   "language": "python",
+   "description": "payload/scripts/validate-publication-package.block.json",
+   "call": [
+    "<input>",
+    "--expected-sha256",
+    "0000000000000000000000000000000000000000000000000000000000000000"
+   ]
+  },
+  {
+   "program": "payload/scripts/lib/spike-investigation-contract.cjs",
+   "language": "node",
+   "description": "payload/scripts/lib/spike-investigation-contract.block.json",
+   "call": [
+    "<stdin>"
+   ]
+  },
+  {
+   "program": "payload/scripts/lib/spike-promotion-contract.cjs",
+   "language": "node",
+   "description": "payload/scripts/lib/spike-promotion-contract.block.json",
+   "call": [
+    "<stdin>"
+   ]
+  }
+ ],
+ "others": {
+  "hooks/": "hooks and guards: the host calls them, and a refusal of a guard has a form of its own",
+  "scripts/": "build and checks of this repository, not in the package",
+  "payload/scripts/inspect-runtime-settings.py": "takes folders, no config",
+  "units/command/index.mjs": "the inside of the command cadence-assistant-base, which is listed"
+ }
+}

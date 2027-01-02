@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import handler from '../../lib/block/block.cjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), { describe, show, say, nameOf, FILE } = handler;
+const HERE = path.dirname(fileURLToPath(import.meta.url)), { describe, answer, show, say, nameOf, FILE } = handler;
 export const NAMES = ['question', 'inbox', 'helper', 'effect', 'release', 'publish'];
 const OPTIONS = ['station', 'sender', 'order'];
 const WITHOUT_FILE = ['question status', 'inbox status', 'helper status', 'effect report', 'publish status'];
@@ -44,7 +44,7 @@ export function read(words) {
     i += 1;
   }
   const [unit, operation = null, file = null, ...more] = plain;
-  if (!NAMES.includes(unit)) stop({ ok: false, error: `unknown unit ${unit === undefined ? '(none)' : say(unit)}; use one of ${list(NAMES)}`, faults: [fault('(unit)', unit === undefined ? 'missing' : 'value', unit === undefined ? 'nothing' : show(unit), `one of ${list(NAMES)}`)], example: null });
+  if (!NAMES.includes(unit)) stop(answer(`unknown unit ${unit === undefined ? '(none)' : say(unit)}; use one of ${list(NAMES)}`, [fault('(unit)', unit === undefined ? 'missing' : 'value', unit === undefined ? 'nothing' : show(unit), `one of ${list(NAMES)}`)]));
   const block = describe(path.join(HERE, 'blocks', `${unit}.block.json`));
   if (!block.operations.includes(operation)) stop(block.refusal(null, [fault('(operation)', operation === null ? 'missing' : 'value', operation === null ? 'nothing' : show(operation), `one of ${list(block.operations)}`), ...faults]));
 
@@ -78,10 +78,12 @@ export function inputOf({ unit, operation, block, file, faults, tooMany }, root)
   return input;
 }
 
-// What a unit refused. Its first word names the field, where it is one of the input.
+// What a unit refused. Its first word names the field, where it is one of the input. A refusal is a plain Error; the unit
+// marks it with `case` where the input is not the fault. Everything else is an error that nobody expected.
 export function refusalOf(error, call, input) {
   if (error.refusal) return error.refusal;
   const words = say(error.message), name = /^([A-Za-z]+): /.exec(words)?.[1], known = input !== null && typeof input === 'object' && name !== undefined && Object.hasOwn(input, name);
-  if (!call) return { ok: false, error: words, faults: [fault(null, 'state', null, words)], example: null };
-  return call.block.state(call.operation, words, known ? { field: name, input } : {});
+  if (!call) return answer(words, [fault(null, 'state', null, words)]);
+  if (error.constructor !== Error || (error.code && !error.case)) return call.block.failed(call.operation, error);
+  return call.block.state(call.operation, words, { ...(known ? { field: name, input } : {}), case: error.case, again: error.again });
 }

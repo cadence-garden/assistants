@@ -6,7 +6,7 @@
    "holder": {
     "type": "object",
     "required": [ "step", "place" ],
-    "properties": { "step": { "type": "string", "format": "text" }, "place": { "type": "string", "format": "text", "description": "the place of the work" } }
+    "properties": { "step": { "type": "string", "format": "text" }, "place": { "type": "string", "format": "text", "description": "the place of the work", "given": true } }
    }
   },
   "operations": {
@@ -16,7 +16,7 @@
      "type": "object",
      "required": [ "id", "kind", "count", "tags", "note", "holder" ],
      "properties": {
-      "id": { "type": "string", "format": "id" },
+      "id": { "type": "string", "format": "id", "given": true },
       "kind": { "enum": [ "fact", "choice" ] },
       "count": { "type": "integer", "minimum": 1, "maximum": 9 },
       "tags": { "type": "array", "items": { "type": "string", "format": "text" }, "maxItems": 3 },
@@ -25,9 +25,9 @@
       "options": {
        "type": "array",
        "minItems": 1,
-       "items": { "type": "object", "required": [ "name" ], "properties": { "name": { "type": "string", "format": "line" }, "sure": { "type": "boolean" } } }
+       "items": { "type": "object", "required": [ "name" ], "properties": { "name": { "type": "string", "format": "line", "given": true }, "sure": { "type": "boolean" } } }
       },
-      "token": { "type": "string", "format": "word", "writeOnly": true },
+      "token": { "type": "string", "format": "word", "writeOnly": true, "given": true },
       "at": { "type": "string", "format": "time" },
       "sum": { "type": "string", "format": "sha256" },
       "free": { "type": "object", "additionalProperties": true },
@@ -321,6 +321,31 @@
    "faults": [ { "field": "(a name of 24 signs, not shown)", "kind": "unknown", "found": "null", "expected": "no such field" } ]
   }
  ],
+ "aboutReceiver": "The next step of each case, copied from the contract. {fields} stands for the fields that only whoever gave the order knows. Each receiver case names these fields; none means the case input.",
+ "nexts": {
+  "input": "Correct every field in \"faults\" at once, only with what is true: \"expected\" and \"example\" show the form. A fault of the kind \"state\" is about what is there, not about the form: look there first. Do not invent a value that you do not have; ask whoever gave you the order. Then call again. Stop and report the faults if the same field fails twice in the same way, or after three calls.",
+  "unknown": "Only whoever gave you the order knows {fields}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. Stop and report the faults if the same field fails twice in the same way, or after three calls.",
+  "again": "The input is not the fault: leave it as it is. If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.",
+  "failed": "The input is not the fault: leave it as it is. Do not call again: a part of the work may be done. Stop and report this answer.",
+  "protection": "This is forbidden, not a mistake in the call. The step ends: do not try it in another form or by another way. Report these words."
+ },
+ "receiver": [
+  {"name":"a given field is missing","input":{"kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":["id"]},
+  {"name":"a given field is null","input":{"id":null,"kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":["id"]},
+  {"name":"a given field is an empty text","input":{"id":"","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":["id"]},
+  {"name":"a given field holds its placeholder","input":{"id":"<an ID: small letters, digits and hyphens, at most 80 signs>","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":["id"]},
+  {"name":"a given field inside a record is missing","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write"}},"ask":["holder.place"]},
+  {"name":"a given field inside a record holds its placeholder","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"<the place of the work>"}},"ask":["holder.place"]},
+  {"name":"a given field of a list entry is missing","input":{"id":"o-1","kind":"choice","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"},"options":[{"name":"a"},{}]},"ask":["options[1].name"]},
+  {"name":"two given fields, and another fault beside them","input":{"kind":"fact","count":0,"tags":["new"],"note":null,"holder":{"step":"write","place":""}},"ask":["id","holder.place"]},
+  {"name":"a given field that is never shown is empty","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"},"token":""},"ask":["token"]},
+  {"name":"a wrong value in a given field","input":{"id":"Not An ID","kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":[]},
+  {"name":"a wrong type in a given field","input":{"id":7,"kind":"fact","count":2,"tags":["new"],"note":null,"holder":{"step":"write","place":"docs/a.md"}},"ask":[]},
+  {"name":"a field that is not given is missing","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"holder":{"step":"write","place":"docs/a.md"}},"ask":[]},
+  {"name":"a field that is not given holds its placeholder","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"note":"<a text or null>","holder":{"step":"write","place":"docs/a.md"}},"ask":[]},
+  {"name":"the record around a given field is missing","input":{"id":"o-1","kind":"fact","count":2,"tags":["new"],"note":null},"ask":[]}
+ ],
+ "failures": { "again": ["EBUSY", "EAGAIN", "EACCES", "EPERM", "EMFILE", "ENFILE", "ETXTBSY"], "not": ["ENOENT", "ENOSPC"] },
  "refusal": {
   "input": { "id": "o-1", "kind": "fact", "count": "2", "tags": [ "new" ], "holder": { "step": "write", "place": "docs/a.md" } },
   "answer": {

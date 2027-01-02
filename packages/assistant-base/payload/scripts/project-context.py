@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib' / 'block'))
-from cadence_block import describe  # noqa: E402
+from cadence_block import describe, show  # noqa: E402
 
 BLOCK = describe(Path(__file__).with_suffix('.block.json'))
 ID = re.compile(r'[a-z0-9][a-z0-9_-]*\Z')
@@ -218,7 +218,7 @@ def confirmed_route(registry, project, backlog, flow, repository):
     return new
 
 
-if __name__ == '__main__':
+def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('registry')
     cli.add_argument('--project'); cli.add_argument('--backlog'); cli.add_argument('--url')
@@ -228,9 +228,19 @@ if __name__ == '__main__':
     try:
         with open(a.registry, encoding='utf-8') as f:
             registry = yaml.safe_load(f)
+    except (ValueError, OSError, yaml.YAMLError) as error:
+        gone = isinstance(error, OSError)
+        return BLOCK.stop(BLOCK.refusal('resolve', [{'field': '(file)', 'kind': 'value' if gone else 'type', 'found': show(a.registry) + ('' if gone else ', which is neither JSON nor YAML'),
+                                                     'expected': 'the path of a registry that can be read' if gone else 'a file with one record, as YAML or JSON'}]))
+    try:
         faults = BLOCK.check('resolve', registry)
         if faults:
-            sys.exit(BLOCK.stop(BLOCK.refusal('resolve', faults)))
+            return BLOCK.stop(BLOCK.refusal('resolve', faults))
         print(json.dumps(resolve(registry, a.project, a.backlog, a.url, a.flow, a.repository, a.require_backlog, Path(a.registry).absolute().parent.parent), indent=2))
-    except (ValueError, OSError, yaml.YAMLError) as e:
-        sys.exit(BLOCK.stop(BLOCK.state('resolve', str(e))))
+    except ValueError as e:
+        return BLOCK.stop(BLOCK.state('resolve', str(e)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(BLOCK.run('resolve', main))

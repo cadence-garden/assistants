@@ -6,7 +6,8 @@ import path from 'node:path';
 import { alone } from '../store/v1/index.mjs';
 
 export const PLACE = '.cadence/questions';
-export const need = (ok, why) => { if (!ok) throw new Error(why); };
+export const need = (ok, why, mark = {}) => { if (!ok) throw Object.assign(new Error(why), mark); };
+export const FAILED = { case: 'failed' }, FORBIDDEN = { case: 'protection' }; // where the input is not the fault
 export const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const sha = v => createHash('sha256').update(v).digest('hex');
 const oneLine = v => typeof v === 'string' && v.trim() !== '' && !/[\u0000-\u001f\u007f]/.test(v);
@@ -48,7 +49,7 @@ function check(station) {
 function load(folder) {
   const file = path.join(folder, 'station.json');
   if (!fs.existsSync(file)) return null;
-  try { return check(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { throw new Error(`the saved station cannot be read: ${file}`); }
+  try { return check(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { throw Object.assign(new Error(`the saved station cannot be read: ${path.basename(file)}`), FAILED); }
 }
 
 // Saves a station. Later only chats below can be added; nothing else changes, and nobody is taken away.

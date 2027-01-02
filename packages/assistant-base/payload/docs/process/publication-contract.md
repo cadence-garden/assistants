@@ -68,7 +68,9 @@ with a small standard-library checker (the keywords the schemas use: `type`,
 `required`, `properties`, `additionalProperties`, `propertyNames`,
 `minProperties`, `enum`, `const`, `items`, `minItems`, `oneOf`, `anyOf`, `allOf`,
 local `$ref`, `pattern`, `minLength`; a schema using any other keyword is refused
-as `schema_unsupported`). Each schema violation is `malformed` with its path, for
+as `schema_unsupported`). A refusal has the form of every block: `error`, `faults` with
+`field`, `kind`, `found` and `expected`, and an `example`. The list `errors` with the
+codes stays beside it. Each schema violation is `malformed` with its path, for
 example `schema: request.requester.run_id is required`. It then returns a precise
 error to the requester, and Publisher does not guess, when:
 

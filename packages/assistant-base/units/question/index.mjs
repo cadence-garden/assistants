@@ -25,7 +25,8 @@ const CARD = ['question', 'callback', 'chain', 'additions', 'about', 'skipped', 
 const PERMITTED = ['merge', 'release', 'external', 'authority'];
 const TOUCHES = ['protection', 'deletionForGood', 'money', 'access', 'privateToPublic'];
 
-const need = (ok, why) => { if (!ok) throw new Error(why); };
+const need = (ok, why, mark = {}) => { if (!ok) throw Object.assign(new Error(why), mark); };
+const FORBIDDEN = { case: 'protection' }; // no mistake in the call: a permission does not reach so far
 const text = v => typeof v === 'string' && v.trim() !== '';
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isId = v => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(v);
@@ -85,14 +86,14 @@ function checkPermitted(answer, redReason) {
 
 function checkReason(redReason) {
   need(redReason, 'a permission answers only a question with a redReason; this one is answered by judge with the route mine');
-  need(PERMITTED.includes(redReason), `redReason ${redReason}: no permission is possible, only a person answers this question`);
+  need(PERMITTED.includes(redReason), `redReason ${redReason}: no permission is possible, only a person answers this question`, FORBIDDEN);
 }
 
 function checkTouches(touches) {
   form(touches, TOUCHES, 'touches');
   for (const name of TOUCHES) {
     need(typeof touches[name] === 'boolean', `touches: ${name} is neither true nor false`);
-    need(!touches[name], `touches: a permission never covers ${name}; the question stays with the person`);
+    need(!touches[name], `touches: a permission never covers ${name}; the question stays with the person`, FORBIDDEN);
   }
 }
 
@@ -194,7 +195,7 @@ function readPermission({ file, id }, read) {
   need(inside !== false, `${file}: this file lies outside the project`);
   need(typeof content === 'string', `${file}: this file is not there or cannot be read`);
   const lines = sectionOf(content, id);
-  need(!lines.some(line => ENDED.test(line)), `${id}: this permission has ended`);
+  need(!lines.some(line => ENDED.test(line)), `${id}: this permission has ended`, FORBIDDEN);
   const words = plain(insideMarks(labelOf(lines, LABELS.words, id).paragraph.join('\n')) ?? '');
   need(words, `${id}: behind ${LABELS.words} stands no whole quotation`);
   return { words, wordsSha256: sha(words), notCovered: notCoveredOf(lines, id) };
@@ -202,11 +203,11 @@ function readPermission({ file, id }, read) {
 
 // The entry that the settings have for this number.
 function entryOf(settings, id) {
-  need(record(settings), 'the settings are missing or cannot be read, so no permission is in force');
+  need(record(settings), 'the settings are missing or cannot be read, so no permission is in force', FORBIDDEN);
   const list = settings.standingPermissions;
-  need(Object.hasOwn(settings, 'standingPermissions') && Array.isArray(list), 'the settings have no list standingPermissions, so no permission is in force');
+  need(Object.hasOwn(settings, 'standingPermissions') && Array.isArray(list), 'the settings have no list standingPermissions, so no permission is in force', FORBIDDEN);
   const [entry, ...more] = list.filter(one => record(one) && one.id === id);
-  need(entry, `${id}: the settings have no permission with this number`);
+  need(entry, `${id}: the settings have no permission with this number`, FORBIDDEN);
   need(!more.length, `${id}: the settings have this number more than once`);
   form(entry, ['id', 'file', 'wordsSha256'], `${id}: its entry in the settings`); // a limit written there is not understood, so it may not be passed over
   need(typeof entry.wordsSha256 === 'string' && /^[0-9a-f]{64}$/.test(entry.wordsSha256), `${id}: its entry in the settings has no sum of the words`);
@@ -230,7 +231,7 @@ const goesBackTo = (q, address) => !q.own && [q.card.callback, ...q.card.chain.s
 function load(dir) {
   const folders = (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []).filter(one => one.isDirectory() && isId(one.name));
   const events = folders.flatMap(one => chain(path.join(dir, one.name)).list().map(entry => entry.value)).sort((a, b) => a.n - b.n);
-  events.forEach((event, i) => need(event.n === i + 1, `the saved events are damaged: number ${i + 1} is missing`));
+  events.forEach((event, i) => need(event.n === i + 1, `the saved events are damaged: number ${i + 1} is missing`, { case: 'failed' }));
   const questions = new Map();
   for (const event of events) for (const [id, saved] of Object.entries(event.changed)) questions.set(id, saved);
   return { count: events.length, questions };
@@ -686,7 +687,7 @@ const OPERATIONS = {
     form(input, ['requestId', 'answer', 'permission', 'touches'], 'input', ['notCovered']);
     const q = s.get(input.requestId), { answer, permission, touches, notCovered } = input;
     if (same(q.permitted, input)) return q.id;
-    need(s.up === null, 'permission: only the station at the top answers by a permission');
+    need(s.up === null, 'permission: only the station at the top answers by a permission', FORBIDDEN);
     need(!s.remembered(q), `${q.id}: a permission answers only a question with a redReason. The same question was asked here with redReason ${s.remembered(q)}, so only a person answers this one`);
     checkReason(q.card.question.redReason);
     // An own question of the top is out at a chat below, or came back from there with "not mine".
@@ -703,7 +704,7 @@ const OPERATIONS = {
     const shown = `${id} does not cover: ${found.notCovered}`;
     need(record(notCovered) && typeof notCovered.text === 'string' && plain(notCovered.text) === plain(found.notCovered), `notCovered: its text is missing or another one. ${shown}`);
     form(notCovered, ['text', 'applies'], 'notCovered');
-    need(notCovered.applies === false, `notCovered: a permission answers only when nothing of it applies. ${shown}`);
+    need(notCovered.applies === false, `notCovered: a permission answers only when nothing of it applies. ${shown}`, FORBIDDEN);
     s.settle(q, {
       ...answer, sources: [], by: s.me.address, decidedBy: 'permission', at: s.now,
       permission: { id, file: entry.file, words: found.words, wordsSha256: found.wordsSha256, notCovered: { text: found.notCovered, applies: false } }, touches,

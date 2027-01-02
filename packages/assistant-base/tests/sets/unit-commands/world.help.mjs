@@ -134,7 +134,7 @@ export const inProject = (body, addresses = [WRITER]) => () => {
   const project = new Project();
   try { project.stations(...addresses); return body(project); } finally { project.end(); }
 };
-export const ERROR = { code: 1, ok: false, fields: "error,example,faults,ok", unnamed: [], saved: false };
+export const ERROR = { code: 1, ok: false, fields: "case,error,example,faults,next,ok", unnamed: [], saved: false };
 export const callback = (answer) => answer.messages?.find(({ kind }) => kind === "callback")?.card;
 export const without = (record, name) => Object.fromEntries(Object.entries(record).filter(([one]) => one !== name));
 // The place of the saved message in the line that a chat passes on.

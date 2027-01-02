@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const BUSY = ['EPERM', 'EBUSY', 'EACCES'], PATIENCE_MS = 2000; // a virus scanner holds a file for a moment
-const need = (ok, why) => { if (!ok) throw new Error(why); };
+const need = (ok, why, mark = {}) => { if (!ok) throw Object.assign(new Error(why), mark); };
 const text = v => typeof v === 'string' && v.trim() !== '';
 const only = (v, names) => {
   need(v !== null && typeof v === 'object' && !Array.isArray(v), 'input: not a record');
@@ -88,7 +88,7 @@ export function adopt(input) {
       fs.mkdirSync(path.dirname(path.join(fresh, part)), { recursive: true });
       copyAll(path.join(stage, part), path.join(fresh, part));
     }
-    need(equal(allFiles(fresh, parts), wanted), 'the new release was not copied completely');
+    need(equal(allFiles(fresh, parts), wanted), 'the new release was not copied completely', { case: 'failed' });
 
     for (const part of parts) {
       const [here, old, next] = [project, copy, fresh].map(root => path.join(root, part));
@@ -96,12 +96,12 @@ export function adopt(input) {
       move(next, here); undo.push(() => move(here, next));
     }
     const files = allFiles(project, parts); // read back from the project
-    need(equal(files, wanted), 'after the change the project does not hold the new release');
+    need(equal(files, wanted), 'after the change the project does not hold the new release', { case: 'failed' });
     fs.rmSync(fresh, { recursive: true, force: true });
     return { state: 'adopted', files };
   } catch (error) {
     try { while (undo.length) { undo.at(-1)(); undo.pop(); } } catch (back) {
-      throw new Error(`${error.message}; the way back failed too (${back.message}). The old release lies in ${copy}: keep it, it may be the only one`, { cause: error });
+      throw Object.assign(new Error(`${error.message}; the way back failed too (${back.message}). The old release lies in ${copy}: keep it, it may be the only one`, { cause: error }), { case: 'failed' });
     }
     throw error;
   }

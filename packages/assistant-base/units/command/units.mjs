@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findStation, need, readInput, record } from './station.mjs';
+import { FAILED, FORBIDDEN, findStation, need, readInput, record } from './station.mjs';
 import { step as effectStep } from '../effect/index.mjs';
 import { step as helperStep } from '../helper/index.mjs';
 import { step as inboxStep } from '../inbox/index.mjs';
@@ -28,17 +28,17 @@ function refuse(input, names) {
 
 function readRights(root, address) {
   const rights = readInput(root, RIGHTS);
-  need(record(rights) && rights.version === 1 && record(rights.stations), `${RIGHTS}: this file cannot be read as version 1 with stations`);
+  need(record(rights) && rights.version === 1 && record(rights.stations), `${RIGHTS}: this file cannot be read as version 1 with stations`, FAILED);
   const mine = own(rights.stations, address);
-  need(record(mine), `${RIGHTS}: no entry for the station ${address}; only the Gardener writes it`);
-  const from = (place, name, where) => { need(Object.hasOwn(place, name), `${RIGHTS}: ${name} is missing${where}; only the Gardener writes it`); return place[name]; };
+  need(record(mine), `${RIGHTS}: no entry for the station ${address}; only the Gardener writes it`, FORBIDDEN);
+  const from = (place, name, where) => { need(Object.hasOwn(place, name), `${RIGHTS}: ${name} is missing${where}; only the Gardener writes it`, FORBIDDEN); return place[name]; };
   return { rights, mine: name => from(mine, name, ` for ${address}`), all: name => from(rights, name, '') };
 }
 
 function readList(root, place, isGood) {
   let list;
   try { list = readInput(root, place); } catch { /* the message below names the place */ }
-  need(isGood(list), `${place}: this list is missing or cannot be read, so nothing is allowed`);
+  need(isGood(list), `${place}: this list is missing or cannot be read, so nothing is allowed`, FORBIDDEN);
   return list;
 }
 
@@ -82,7 +82,7 @@ function guardReceipt(root, rights, receipt) {
   const lists = own(rights, 'lists'), place = placeOf(root, receipt);
   for (const guarded of [RIGHTS, own(lists, 'permissions'), own(lists, 'owners')].filter(text)) {
     const at = placeOf(root, guarded);
-    need(place !== at && !place.startsWith(at + path.sep), `receiptFile ${receipt}: ${guarded} is written only by the Gardener`);
+    need(place !== at && !place.startsWith(at + path.sep), `receiptFile ${receipt}: ${guarded} is written only by the Gardener`, FORBIDDEN);
   }
 }
 
@@ -113,7 +113,7 @@ function orderOf(folder, requestId) {
   need(isId(requestId), '--order: not a request ID');
   const [saved] = pathsAt(folder, requestId).list();
   need(saved, `no paths are saved for the order ${requestId}; save them first with: effect order <file.json>`);
-  need(saved.value.requestId === requestId && Array.isArray(saved.value.paths) && saved.value.paths.every(text), `the saved paths of ${requestId} are damaged`);
+  need(saved.value.requestId === requestId && Array.isArray(saved.value.paths) && saved.value.paths.every(text), `the saved paths of ${requestId} are damaged`, FAILED);
   return { requestId, paths: saved.value.paths };
 }
 
@@ -146,7 +146,7 @@ const UNITS = {
     const { all } = readRights(root, station.address);
     if (operation === 'order') return saveOrder(folder, input);
     const writer = all('writer'), lists = all('lists');
-    for (const name of ['permissions', 'owners', 'gardener']) need(text(own(lists, name)), `${RIGHTS}: lists has no ${name}; only the Gardener writes it`);
+    for (const name of ['permissions', 'owners', 'gardener']) need(text(own(lists, name)), `${RIGHTS}: lists has no ${name}; only the Gardener writes it`, FORBIDDEN);
     need(options.order, `effect ${operation}: --order <requestId> is needed`);
     const order = orderOf(folder, options.order);
     const permissions = readList(root, lists.permissions, Array.isArray);

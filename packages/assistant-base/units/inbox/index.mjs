@@ -47,7 +47,7 @@ function inside(root, relative) {
 function receiptAt(file) {
   if (!fs.existsSync(file)) return null;
   need(fs.lstatSync(file).isFile(), 'receipt: something else lies at its place');
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('receipt: a damaged one lies at its place'); }
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw Object.assign(new Error('receipt: a damaged one lies at its place'), { case: 'failed' }); }
 }
 
 const bound = packet => Object.fromEntries(BOUND.map(name => [name, packet[name]]));

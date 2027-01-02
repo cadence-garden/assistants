@@ -7,11 +7,15 @@
 //   {"block": "<how it is called>", "definitions": {...}, "operations": {"<name>": {"about", "input", "example", "elsewhere"}}}
 // `input` is JSON Schema, only the words below. A record is closed: a field that is not described is a fault, unless
 // `additionalProperties` is true. `description` says in words what is expected. A field with `writeOnly` is never shown.
+// A field with `given` is known only to whoever gave the order: where it is missing, the answer says to ask and not to invent.
 // `elsewhere` names values that never stand in the input, each with the place where it comes from.
+// Every refusal says by `case` what it is, and by `next` what the caller does now, so that every assistant treats it alike:
+//   input        the call is wrong: correct it and call again          unknown  only whoever gave the order has the value: ask
+//   failed       the program or its surroundings failed, not the input protection  it is forbidden: the step ends
 // From the description come the check, the refusal with its example, and the empty template.
 const fs = require('node:fs');
 
-const WORDS = ['$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minItems', 'maxItems', 'items', 'properties', 'required', 'additionalProperties', 'allOf', 'description', 'writeOnly'];
+const WORDS = ['$ref', 'type', 'const', 'enum', 'format', 'minimum', 'maximum', 'minItems', 'maxItems', 'items', 'properties', 'required', 'additionalProperties', 'allOf', 'description', 'writeOnly', 'given'];
 const TYPES = ['string', 'integer', 'number', 'boolean', 'object', 'array', 'null'];
 const BLANK = /^[\s\u0085\ufeff\u001c-\u001f]*$/;
 const FORMATS = {
@@ -38,6 +42,19 @@ const nameOf = v => isKey(v) ? `(a name of ${[...v].length} signs, not shown)` :
 // A word goes with the signs before it, such as a quotation mark, and the head of a key with all that follows.
 const PART = /[^\s\u0085\ufeff\u001c-\u001f]*-----BEGIN[^]*|[^\s\u0085\ufeff\u001c-\u001f]*(?:[Bb]earer|[Bb]asic) [^\s\u0085\ufeff\u001c-\u001f]+|[^\s\u0085\ufeff\u001c-\u001f]+/g;
 const say = words => words.replace(PART, part => KNOWN_KEY.test(part) || ASSIGNED.test(part) || longKeys(part).some(run => !/^[0-9a-f]{64}$/.test(run)) ? `(${[...part].length} signs, not shown)` : part);
+// What the caller does next. The program cannot count the calls: each call is a new process and nothing is saved.
+const STOP = 'Stop and report the faults if the same field fails twice in the same way, or after three calls.';
+const NEXT = {
+  input: () => `Correct every field in "faults" at once, only with what is true: "expected" and "example" show the form. A fault of the kind "state" is about what is there, not about the form: look there first. Do not invent a value that you do not have; ask whoever gave you the order. Then call again. ${STOP}`,
+  unknown: names => `Only whoever gave you the order knows ${names.join(', ')}. Look for it in the order, and ask if it is not there; never invent it. Correct the other faults too, then call again. ${STOP}`,
+  failed: again => 'The input is not the fault: leave it as it is. ' + (again ? 'If you see this answer for the first time, call once more. If you see it for the second time, do not call again: stop and report it.' : 'Do not call again: a part of the work may be done. Stop and report this answer.'),
+  protection: () => 'This is forbidden, not a mistake in the call. The step ends: do not try it in another form or by another way. Report these words.',
+};
+const CASES = Object.keys(NEXT);
+// The one answer of every block that did not do its work.
+const answer = (error, faults, example = null, kind = 'input', detail = undefined) => ({ok: false, error, case: kind, next: NEXT[kind](detail), faults, example});
+// A place that is busy or locked just now: one more call may pass.
+const BUSY = ['EBUSY', 'EAGAIN', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'ETXTBSY'];
 const INPUT = '(input)', FILE = '(file)', NOTHING = 'nothing';
 
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -48,7 +65,7 @@ const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
 // What stood there, short enough for an answer. Records and lists are named, not repeated.
 function show(value, schema = {}, name = '') {
-  if (schema.writeOnly) return '(not shown)';
+  if (schema.writeOnly && !(value === null || (typeof value === 'string' && /^\s*$/.test(value)))) return '(not shown)'; // that it is empty is no secret
   const type = typeOf(value);
   if (type === 'object') { const names = Object.keys(value).sort(); return names.length ? cut(`a record with ${names.map(nameOf).join(', ')}`) : 'an empty record'; }
   if (type === 'array') return value.length ? `a list of ${value.length}` : 'an empty list';
@@ -139,23 +156,37 @@ function createBlock(description) {
   }
 
   const operation = op => { if (!has(operations, op)) throw Error(`${name}: the description has no operation ${op}`); return operations[op]; };
+  const EMPTY = /^(?:nothing|null|"\s*")$/;
+  // The fields that only whoever gave the order can fill, among the faults.
+  const given = (op, faults) => faults.filter(({field, found, expected: words}) => field && (EMPTY.test(found) || words.startsWith('the placeholder replaced by ')) && at(op, field)?.given).map(one => one.field);
+  // The description of a place in the input.
+  const at = (op, field) => field.match(/[^.[\]]+/g).reduce((s, part) => s && real(Array.isArray(s.items) ? undefined : /^[0-9]+$/.test(part) ? s.items : s.properties?.[part]), has(operations, op) ? real(operations[op].input) : undefined);
   const said = ({field, found, expected: words}) => `${field}: ${found === NOTHING ? 'missing' : found}, expected ${words}`;
 
   return Object.freeze({
     name, operations: Object.keys(operations), about: op => operation(op).about, example: op => operation(op).example ?? null,
     check: (op, input) => check(operation(op).input, input, INPUT, operation(op).elsewhere),
     // The one form of a refusal. `op` is null where no operation is known.
-    refusal: (op, faults, example = op === null ? null : operation(op).example ?? null) => ({ok: false, error: `${name}${op === null ? '' : ' ' + op}: ${many(faults.length, 'fault', 'faults')}. ${faults.map(said).join('; ')}`, faults, example}),
+    refusal(op, faults, example = op === null ? null : operation(op).example ?? null) {
+      const ask = op === null ? [] : given(op, faults);
+      return answer(`${name}${op === null ? '' : ' ' + op}: ${many(faults.length, 'fault', 'faults')}. ${faults.map(said).join('; ')}`, faults, example, ask.length ? 'unknown' : 'input', ask);
+    },
     // What only the block itself can know. `words` is one sentence, `field` the place in the input or null.
-    state(op, words, {field = null, input} = {}) {
-      let value = input, s = op !== null && has(operations, op) ? real(operations[op].input) : undefined, found = field === null ? null : NOTHING;
-      for (const part of field === null ? [] : field.match(/[^.[\]]+/g)) {
-        value = value !== null && typeof value === 'object' && has(value, part) ? value[part] : undefined;
-        s = s && real(Array.isArray(s.items) ? undefined : /^[0-9]+$/.test(part) ? s.items : s.properties?.[part]);
-      }
-      if (field !== null && value !== undefined) found = show(value, s, field);
+    // `case`: input, or failed or protection where the block knows that; `again`: whether one more call may help after a failure.
+    state(op, words, {field = null, input, case: kind = 'input', again = false} = {}) {
+      let value = input, found = field === null ? null : NOTHING;
+      for (const part of field === null ? [] : field.match(/[^.[\]]+/g)) value = value !== null && typeof value === 'object' && has(value, part) ? value[part] : undefined;
+      if (field !== null && value !== undefined) found = show(value, at(op, field), field);
       words = say(words);
-      return {ok: false, error: words, faults: [{field, kind: 'state', found, expected: words}], example: op !== null && has(operations, op) ? operations[op].example ?? null : null};
+      return answer(words, [{field, kind: 'state', found, expected: words}], kind === 'input' && op !== null && has(operations, op) ? operations[op].example ?? null : null, kind, again);
+    },
+    // An error that nobody expected. Its own words may hold inner paths or a key, so only its code or its name comes out.
+    failed(op, error, {again = BUSY.includes(error?.code)} = {}) {
+      return this.state(null, `${name}${op === null ? '' : ' ' + op}: the program failed (${/^[A-Z][A-Z0-9_]*$/.test(error?.code) ? error.code : error?.constructor?.name ?? 'unknown'})`, {case: 'failed', again});
+    },
+    // Runs the work of a block. What it throws comes out as the one answer, with exit code 1.
+    async run(op, work) {
+      try { return await work(); } catch (error) { process.stdout.write(`${JSON.stringify(this.failed(op, error), null, 2)}\n`); process.exitCode = 1; return undefined; }
     },
     // The empty form: each field says what belongs there. What the program knows already is filled in.
     template: (op, known = {}) => ({...blank(operation(op).input), ...known}),
@@ -216,4 +247,4 @@ function checkDescription(description) {
 
 // describe(<description or its file>): the block, with check, refusal, state, template, example and read.
 const describe = from => checkDescription(typeof from === 'string' ? JSON.parse(fs.readFileSync(from, 'utf8')) : from);
-module.exports = {describe, show, say, nameOf, INPUT, FILE};
+module.exports = {describe, answer, show, say, nameOf, CASES, INPUT, FILE};

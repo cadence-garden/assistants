@@ -1,0 +1,115 @@
+{
+ "block": "validate-publication-package",
+ "operations": {
+  "check": {
+   "about": "Checks an execution package of Publisher, a YAML file, with the files and sums that it names.",
+   "input": {
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+     "schema_version",
+     "package_id",
+     "package_sha256",
+     "mode",
+     "profile",
+     "caller",
+     "bindings",
+     "targets",
+     "artifact_root",
+     "payloads",
+     "policy",
+     "lease",
+     "outputs",
+     "limits",
+     "operations",
+     "draft"
+    ],
+    "properties": {
+     "schema_version": {
+      "const": 1
+     },
+     "package_id": {
+      "type": "string",
+      "description": "an ID of this package"
+     },
+     "package_sha256": {
+      "type": "string",
+      "format": "sha256",
+      "description": "the sum that --print-hash gives"
+     },
+     "mode": {
+      "enum": [
+       "execute",
+       "draft"
+      ]
+     },
+     "profile": {
+      "enum": [
+       "publisher",
+       "publisher-drafting"
+      ]
+     },
+     "caller": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with the role, the run and the permitted actions"
+     },
+     "bindings": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with the bound provider, account, repositories and actions"
+     },
+     "targets": {
+      "description": "the targets by their names"
+     },
+     "artifact_root": {
+      "type": "string",
+      "description": "an absolute folder that git ignores"
+     },
+     "payloads": {
+      "description": "the texts and files by their names"
+     },
+     "policy": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "a record with the rules of the target"
+     },
+     "lease": {
+      "description": "the lease of the run"
+     },
+     "outputs": {
+      "description": "where the results go"
+     },
+     "limits": {
+      "description": "the limits of the run"
+     },
+     "operations": {
+      "type": "array",
+      "description": "a list of the operations, which is empty in a draft"
+     },
+     "draft": {
+      "description": "the facts of a draft, or null"
+     }
+    }
+   },
+   "example": {
+    "schema_version": 1,
+    "package_id": "example-package",
+    "package_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "mode": "execute",
+    "profile": "publisher",
+    "caller": {},
+    "bindings": {},
+    "targets": {},
+    "artifact_root": "/garden/.cadence/artifacts",
+    "payloads": {},
+    "policy": {},
+    "lease": {},
+    "outputs": {},
+    "limits": {},
+    "operations": [],
+    "draft": null
+   }
+  }
+ }
+}

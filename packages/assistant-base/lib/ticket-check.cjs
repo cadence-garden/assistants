@@ -24,6 +24,7 @@
 // against the module budget (4096 bytes); not ok on any overrun.
 const fs = require('node:fs');
 const path = require('node:path');
+const {describe, show} = require('./block/block.cjs');
 const MODULE_BUDGET = 4096;
 const key = name => String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
@@ -39,6 +40,7 @@ function rows(markdown) {
     const when = /^when\s+`?([a-z0-9_ ]+?)`?\s+is\s+(.+)$/i.exec(cells[1]);
     result.push({
       field: key(cells[0]),
+      says: cells[2],
       required: /^yes$/i.test(cells[1]),
       when: when ? {field: key(when[1]), values: when[2].split(/,|\bor\b/).map(v => v.replace(/`/g, '').trim().toLowerCase()).filter(Boolean)} : null,
       neverUnknown: /never\s+`?unknown`?/i.test(cells[2]),
@@ -76,6 +78,16 @@ function ticketCheck(ticket, ticketMarkdown) {
   return {ok: exit === 0, request_id, missing: [...missing].sort(), outside_paths, invalid_paths, exit};
 }
 
+// The same in the one form of every block (lib/block): what is missing, with the words of the row, and what lies outside.
+function cardRefusal(ticket, ticketMarkdown, result) {
+  const block = describe(path.join(__dirname, 'ticket-check.block.json')), says = Object.fromEntries(rows(ticketMarkdown).map(r => [r.field, r.says]));
+  const fault = (field, kind, words) => ({...block.state('check', words, {field, input: ticket}).faults[0], kind});
+  const places = (list, words) => list.map(p => ({field: 'outputs', kind: 'value', found: show(p), expected: words}));
+  const faults = [...result.missing.map(f => fault(f, ticket?.[f] === undefined ? 'missing' : 'value', says[f] || 'a list of the paths that the work may write to')),
+    ...places(result.invalid_paths, 'a path inside the project, without ..'), ...places(result.outside_paths, 'a path inside allowed_paths')];
+  return {...block.refusal('check', faults), ...result};
+}
+
 function sizeCheck(root, mapPath) {
   const map = JSON.parse(fs.readFileSync(path.join(root, mapPath), 'utf8'));
   const size = ref => fs.statSync(path.join(root, ref)).size;
@@ -86,4 +98,4 @@ function sizeCheck(root, mapPath) {
   return {ok: over.length === 0, core: {bytes: core, budget}, modules, over};
 }
 
-module.exports = {ticketCheck, requiredFields, sizeCheck, MODULE_BUDGET};
+module.exports = {ticketCheck, cardRefusal, requiredFields, sizeCheck, MODULE_BUDGET};

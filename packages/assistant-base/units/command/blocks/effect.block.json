@@ -9,7 +9,7 @@
     "properties": {
      "requestId": { "type": "string", "format": "id" },
      "paths": { "type": "array", "items": { "type": "string", "format": "text" }, "description": "a list of paths in the project" },
-     "words": { "type": "string", "format": "text", "description": "the words of the order that name these paths" }
+     "words": { "type": "string", "format": "text", "description": "the words of the order that name these paths", "given": true }
     }
    },
    "example": { "requestId": "order-7", "paths": [ "docs/" ], "words": "Change only what lies in docs." },
