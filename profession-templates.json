@@ -1,12 +1,12 @@
 {
-  "developer": {"title": "Developer", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
+  "developer": {"title": "Developer", "version": "0.3.0", "parent": "base-assistant", "baseRevision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14", "priorRevisions": []},
   "frontend-dev": {"title": "Frontend Dev", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
   "backend-dev": {"title": "Backend Dev", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
   "architect": {"title": "Architect", "role": "architect-profession", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
   "devops-engineer": {"title": "DevOps Engineer", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
   "code-reviewer": {"title": "Code Reviewer", "version": "0.3.0", "parent": "developer", "priorRevisions": []},
-  "qa-engineer": {"title": "QA Engineer", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
-  "product-manager": {"title": "Product Manager", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
-  "project-manager": {"title": "Project Manager", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []},
-  "business-analyst": {"title": "Business Analyst", "version": "0.3.0", "parent": "base-assistant", "priorRevisions": []}
+  "qa-engineer": {"title": "QA Engineer", "version": "0.3.0", "parent": "base-assistant", "baseRevision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14", "priorRevisions": []},
+  "product-manager": {"title": "Product Manager", "version": "0.3.0", "parent": "base-assistant", "baseRevision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14", "priorRevisions": []},
+  "project-manager": {"title": "Project Manager", "version": "0.3.0", "parent": "base-assistant", "baseRevision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14", "priorRevisions": []},
+  "business-analyst": {"title": "Business Analyst", "version": "0.3.0", "parent": "base-assistant", "baseRevision": "sha256:c75fb9c0be2de2651854ef7c6bc2a462003f67bd9bd6c39a5f7a33fdbd98dd14", "priorRevisions": []}
 }

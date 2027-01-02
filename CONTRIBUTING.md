@@ -53,8 +53,10 @@ under test. The tests above need a clean checkout: run them in a second one, or 
 - Shipped files carry no references to external trackers; name Skills, roles and
   presets by their ids instead. A test enforces this.
 - Role pins (`extends.revision`) must stay current: when a parent role changes, its
-  children are re-pinned in the same release. A changed profession template also needs
-  a new version and its earlier revision in the list; the build asks for both.
+  children are re-pinned in the same release. An unchanged profession
+  template keeps the revision of the base that it was built on (`baseRevision` in the list). A
+  changed one needs the present revision, a new version and its earlier revision in the list;
+  the build asks for all three.
 - Each npm package has its own version. Releases are published from CI with npm
   trusted publishing and provenance.
 - Before a release, CI tries two things with a registry of its own, without publishing: the way of
