@@ -1181,7 +1181,7 @@
     {
       "path": "scripts/validate-publication-contract.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "6b3195e2db340279f33d2d40c77487fab510d72957688dc198626c00bd5bd73c"
+      "sha256": "a5495f181cfba949a6063b71b6dc9476ebf20584ab97083d42ffe1a8b06f7e31"
     },
     {
       "path": "scripts/validate-publication-package.py",

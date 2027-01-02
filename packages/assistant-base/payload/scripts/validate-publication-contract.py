@@ -232,7 +232,10 @@ def mask_code(text):
     begins with `<`; and a code span that is not closed on its own line, holds a table
     border, or follows a stray mark, a backslash before a mark or a `<` in the same
     paragraph. Blanked text keeps its length, so every offset is that of the original.
+    A byte order mark at the beginning does not belong to the first line.
     """
+    if text.startswith('\ufeff'):
+        return text[0] + mask_code(text[1:])
     blank = lambda part: re.sub(r'[^\r\n]', ' ', part)
     lines = re.findall(r'[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+', text)
     out, i, fences, spans, html = [], 0, True, True, False

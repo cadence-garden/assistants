@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import python from '../../lib/python-runtime.cjs';
-import { givenTo, isOn, refuse, withOrders } from '../order/index.mjs';
+import { givenTo, hadIt, isOn, refuse, withOrders } from '../order/index.mjs';
 import { goneChats } from '../question/index.mjs';
 import { PLACE, findStation, readInput, record, sha, write } from './station.mjs';
 
@@ -158,7 +158,7 @@ const ADVICE = {
 function answerOf(root, station, order) {
   const { id, state, message, last, details } = order, on = isOn(order), writer = writerOf(root, station.gone), to = state === 'open' ? writer.to : order.to;
   const left = order.stuck || [last?.remote_ref, last?.sent_sha256, last?.readback].some(v => v !== undefined && v !== null);
-  const word = state === 'not-done' && left ? 'rest' : state === 'done' && !on ? (order.looked ? 'seen' : 'older') : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : order.received && (order.by ?? order.to) !== to ? 'changed' : last?.status === 'question' && (order.lastBy ?? order.to) === to ? 'question' : order.received ? 'received' : 'open';
+  const word = state === 'not-done' && left ? 'rest' : state === 'done' && !on ? (order.looked ? 'seen' : 'older') : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : order.received && !hadIt(order, to, 'heard') ? 'changed' : last?.status === 'question' && hadIt(order, to, 'lastHeard') ? 'question' : order.received ? 'received' : 'open';
   const nobody = state === 'open' && to === null ? `Nobody can take a message now: ${writer.held.missing}. Count the publication as possibly gone out, and do not ask for it a second time. ${writer.held.who} can change that. ` : '';
   return {
     requestId: id, state, ticket: on, withdrawn: order.withdrawn !== null, received: order.received, to, send: messageOf(station, order, to), place: message.place, sha256: message.sha256,

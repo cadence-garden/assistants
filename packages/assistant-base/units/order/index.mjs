@@ -15,6 +15,9 @@ export const isOn = order => ['open', 'held'].includes(order.state) || (order.st
 const STAYS = ['received', 'question', 'partial', 'uncertain'], ENDS = ['done', 'not-done'];
 
 export const givenTo = order => order.given ?? [order.to];
+// Whether `to` had its message when the order heard last (`heard`), or when the last result came (`lastHeard`): both are the
+// number of receivers at that time. An older version saved none, and had only one receiver.
+export const hadIt = (order, to, field) => givenTo(order).indexOf(to) < (order[field] || 1);
 
 // `field` is the place in the input that the refusal is about.
 export function refuse(field, words) { throw Object.assign(new Error(words), { field }); }
@@ -69,13 +72,13 @@ class Orders {
     if (order.state !== 'open') refuse(field, `${field}: this order is closed (${order.state}); another result does not change it`);
     if (result[sumField] !== order.message.sha256) refuse(sumField, `${sumField}: this result is for an old revision or another order; the sum of the message that counts is ${order.message.sha256}`);
     compare(order);
-    const { status } = result, next = { ...order, received: true, by: from, ...(status === 'done' ? { looked: null, doneAt: this.now } : {}) };
+    const { status } = result, next = { ...order, received: true, heard: givenTo(order).length, ...(status === 'done' ? { looked: null, doneAt: this.now } : {}) };
     // A word about the arrival does not cover up what is known about the work.
     if (status === 'received' && order.last) return this.save('result', next);
     if (ENDS.includes(status)) next.state = status;
     else if (!STAYS.includes(status)) refuse('status', `status: unknown, ${status}`);
     next.stuck ||= ['partial', 'uncertain'].includes(status);
-    Object.assign(next, { last: result, lastBy: from });
+    Object.assign(next, { last: result, lastHeard: next.heard });
     return this.save('result', next);
   }
 

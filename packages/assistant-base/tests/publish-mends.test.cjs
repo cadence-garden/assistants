@@ -165,8 +165,20 @@ for (const first of ['received', 'question']) test(`the last word \`${first}\` c
   const changed = w.status({requestId: a.requestId}).advice;
   assert.ok(changed !== own && changed !== HAS, changed);
   assert.match(changed, /send .*`send`.* new one/i);
+  same(w.status({requestId: a.requestId}).advice, changed, 'the new writer got the card only after that word');
   same(w.result(resultFor(a, 'received', {at: minutes(1)}), SECOND).advice, HAS);
   same(w.status({requestId: a.requestId}).advice, HAS);
+});
+
+for (const first of ['received', 'question']) for (const [name, config, to] of [
+  ['a desk takes the requests', {soleWriter: {writerSessions: [WRITER], requestsTo: 'example/desk'}}, 'example/desk'],
+  ['two writers are named', writers(WRITER, SECOND), WRITER],
+]) test(`${name}, the settings stay: \`${first}\` from the other one counts as from the receiver`, () => {
+  const plain = world({config}), p = plain.prepare(facts()), own = plain.result(resultFor(p, first), to).advice;
+  const w = world({config}), a = w.prepare(facts()), other = to === WRITER ? SECOND : WRITER;
+  same(a.to, to);
+  same(w.result(resultFor(a, first), other).advice, own);
+  for (const b of [w.status({requestId: a.requestId}), w.status({requestId: a.requestId})]) same([b.to, b.advice, beforeLine(b)], [to, own, []]);
 });
 
 test('a result counts from the first receiver, a writer of the settings and the present `to`', () => {
@@ -346,6 +358,12 @@ function judged(cases, wanted, options) {
 test('form check: a marker outside code is seen', withPython, () => judged(SEEN, SEEN_AS));
 test('form check: in HTML without markup every marker is seen, also in code marks', withPython, () => judged({paragraph: `<p>${M}</p>`, 'code marks': `a \`${M}\` b`, fence: `${FENCE}\n${M}\n${FENCE}`}, SEEN_AS, {type: 'text/html'}));
 test('form check: a marker in code for certain is literal', withPython, () => judged(LITERAL, LITERAL_AS));
+
+test('form check: a fence on the first line, behind a byte order mark, is a fence', withPython, () => {
+  const start = `${String.fromCharCode(0xFEFF)}${FENCE}\n`;
+  judged({'a marker after it': `${start}a\n${FENCE}\n\n${M}`, 'a marker between it and a further fence': `${start}a\n${FENCE}\n${M}\n${FENCE}\nb\n${FENCE}`}, SEEN_AS);
+  judged({'a marker inside it': `${start}${M}\n${FENCE}`}, LITERAL_AS);
+});
 
 // The schema of a request knows no `format.markup`, so such a request is refused for that; what is said about pictures stays.
 test('form check: with markup markdown the same markers are seen and literal', withPython, () => {

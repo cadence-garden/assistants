@@ -264,8 +264,9 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 | 3 | A marker for a picture that is only quoted passes in simple Markdown code: a closed fence at the first column, or code marks that open and close on one line. Everywhere else it counts as a real one, so also in the difference of a push or merge | Put the quotation into such code, or build the marker at run time |
 | 3 | A Publisher of package 0.2.0 does not know the message `kind=look`; its words say what to do | Nothing |
 | 3 | That a chat is gone is known only if somebody recorded it with `question gone`. No program looks for it | Record it when you see it. Only a chat on the way of a question can be recorded; for another writer change the settings |
-| 4 | An answer that waited because a chat was gone without a successor is not sent by itself when a successor is named in another question, or when the chat writes again | `notSent` names it; send it yourself |
-| 4 | Two questions that an older version linked stay linked, also when their options differ | Close the second one and ask it anew |
+| 4 | An answer that waited because a chat was gone without a successor is not sent by itself when a successor is named in another question, or when the chat writes again | `notSent` names it. A chat that came back asks anew |
+| 4 | A chat that is recorded as gone counts as there again only when it writes to `question`. A result to `publish` from it counts, but does not bring it back | Its next message to `question` ends this |
+| 4 | Two questions that an older version linked stay linked, also when their options differ: the second gets the answer to the first | Close the second one and ask it anew |
 
 **`shell-sign-gate`**
 
