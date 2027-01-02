@@ -341,6 +341,15 @@ npx cadence-gardener hooks config show     # writer, waivers in force, ignored e
   another command, set `rulesCard.roleCommand` (`false` leaves the command out).
 - **Doctor.** `doctor --project .` reports each layer's hook sets under that layer, with a
   warning when one is missing, changed or registered for an older version.
+- **Publishing needs a Publisher.** What leaves the project goes out only through the package
+  `@cadence-garden/publisher`. Without it a finished publication is held, and nothing is sent. The
+  Gardener then says so and offers to set the Publisher up. You type no command: one yes lets it
+  install the package, register the hooks and prepare the folder `workspaces/publisher`, a second
+  yes names this folder as the one that writes. If the hooks are new, the second question comes in
+  a new chat, because hooks may not run in the chat that registered them. The Publisher then works as a chat of
+  its own in that folder. Without the hooks of Claude Code nobody can be named, and publications stay held.
+- **`doctor` and publishing.** It warns when no writer is named, when the guard for outward writes is
+  switched off, and when `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` names a file that is not there.
 - **Config is yours: approve by one word.** No assistant changes the hook config or the settings
   that register the hooks: Assistant Base's config guard denies it. An assistant proposes the
   change instead, and you approve it with one word in chat, from the phone or the desktop:
@@ -378,7 +387,7 @@ npx cadence-gardener hooks config show     # writer, waivers in force, ignored e
   - `runner <file> --expires <YYYY-MM-DD> --reason <text>`: the file may start new model sessions
     (the `claude` CLI), approved by its exact content; a changed file needs a new approval;
   - `set rulesCard.writeChannel '"the Publisher ..."'` (also `unset`) for the plain settings:
-    `rulesCard`, `parentChannel`, `ticketChannel`, `soleWriter.channel`, `soleWriter.mcpServers`,
+    `rulesCard`, `parentChannel`, `ticketChannel`, `soleWriter.channel`, `soleWriter.requestsTo`, `soleWriter.mcpServers`,
     `ownerApproval.windowHours`.
 - **Your terminal still works.** `hooks config <change>` without `propose` applies it at once from
   your own terminal; assistants are denied it, and `hooks remove`.

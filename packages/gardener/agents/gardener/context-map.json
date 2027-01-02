@@ -87,6 +87,16 @@
         "agents/gardener/modules/verify-and-accept.md"
       ],
       "requires": []
+    },
+    {
+      "id": "gardener.publication",
+      "triggers": [
+        "publication.request"
+      ],
+      "resources": [
+        "agents/gardener/modules/no-publisher.md"
+      ],
+      "requires": []
     }
   ],
   "budget": {
@@ -98,7 +108,7 @@
     "role": "gardener",
     "extends": {
       "id": "base-assistant",
-      "revision": "sha256:ac1da916338811ae8293352c7dfd416ec396820d67826f9c389e1b1bc05b31a8",
+      "revision": "sha256:4f6dacf2a0d0715bba0283424daac4eee2474adcd227089101d2413a2b02e1e5",
       "patterns": "installed"
     },
     "authority": {

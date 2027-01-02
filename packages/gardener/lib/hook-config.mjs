@@ -1,6 +1,6 @@
 // Changes to the hook config (.cadence/hooks/config.json): the sole writer (a writer folder or
 // pinned session ids), waivers, which carry an expiry date and a reason, approved model-session
-// runners, and plain settings (rulesCard, parentChannel, ticketChannel, soleWriter.channel,
+// runners, and plain settings (rulesCard, parentChannel, ticketChannel, soleWriter.channel, soleWriter.requestsTo,
 // soleWriter.mcpServers).
 //
 // Two ways in. An assistant proposes a change (`hooks config propose ...`); the person approves it

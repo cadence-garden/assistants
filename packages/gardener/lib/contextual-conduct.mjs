@@ -38,7 +38,7 @@ Object.freeze(gardenerModules);
 // The role whose modules are the Gardener's own. The field `role` says so, not the ID: core modules begin with `gardener.` too.
 export const OWN_ROLE='gardener';
 // A text that an own module builds on and that `conduct` cannot load, because it belongs to a role.
-const BUILDS_ON={'gardener.question-card':{module:'base-assistant.senior',context:'question.answer'}};
+const BUILDS_ON={'gardener.question-card':{module:'base-assistant.senior',context:'question.answer'},'gardener.publication':{module:'base-assistant.publication',context:'publication.request'}};
 
 // Triggers that only an optional extension can serve. Without that extension they
 // select nothing: the feature is unavailable, not an error.

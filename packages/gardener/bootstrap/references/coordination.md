@@ -21,6 +21,9 @@ local git commits) stay free; a push to a remote is a publication. The Gardener
 and every delegate compose the content, freeze the authority and send Publisher a
 request; none of them runs a write command, fills an executor card or keeps any
 other write route. Never brief a delegate or lane worker to write any other way.
+Load `publication.request` first: the command `cadence-assistant-base publish` completes
+the request, keeps its ticket and compares the result. If the project has no Publisher, the
+request is held, and [no Publisher](../../agents/gardener/modules/no-publisher.md) says what to offer.
 
 When Publisher returns `blocked` with a learn request, the requester or the
 Gardener answers first: the Gardener supplies the repositories, boards, field and

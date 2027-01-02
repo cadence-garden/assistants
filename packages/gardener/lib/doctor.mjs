@@ -7,7 +7,8 @@ import {projectMode,layerRoot,integrityError,loadInstalledPlant,PLANT_SOURCE_LAY
 import {knownRoleIds,customDir,BASE_ROLE} from './role.mjs';
 import {customWarnings} from './custom-roles.mjs';
 import {assistantNames,installedAssistants,withAssistants} from './installed-assistants.mjs';
-import {hooksReport} from './gardener-hooks.mjs';
+import {hooksReport,packageDir} from './gardener-hooks.mjs';
+import {outsideWarnings,entryWarnings} from './outside-check.mjs';
 import {installedExtensions} from './registry.mjs';
 import {extensionDoctors} from './extensions.mjs';
 import {catalogNotes} from './add-extension.mjs';
@@ -107,6 +108,7 @@ export function doctor({load=createRequire(import.meta.url),project,findPython}=
  // Host hook sets, reported under the layer that owns them; warnings, never problems.
  let hooks=null;if(project!==undefined){try{hooks=hooksReport(projectRoot(project));}catch(error){warnings.push('Hook sets could not be checked: '+error.message);}}
  if(hooks){warnings.push(...hooks.warnings);delete hooks.warnings;}
+ if(project!==undefined){let root;try{root=projectRoot(project);}catch{}if(root)for(const [what,check] of [['The entries of the project',()=>entryWarnings(root)],['Who writes outside',()=>outsideWarnings(root,packageDir)]])try{warnings.push(...check());}catch(error){warnings.push(`${what} could not be checked: ${error.message}`);}}
  // Extension doctor hooks (cadence.gardenerExtension.doctor): a failing hook is a problem.
  let extensions=[];if(project!==undefined){try{extensions=extensionDoctors(projectRoot(project),installedExtensions(projectRoot(project)));}catch(error){warnings.push('Extension doctor hooks could not run: '+error.message);}}
  // The garden's own extension catalog: entries left out (clash with a public entry, invalid).
