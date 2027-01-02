@@ -45,9 +45,10 @@ for (const successor of [SECOND, null]) test(`the chat above is gone, ${successo
   same(ways(p.run(HELPER, 'ask', asked('q2'))), [[WRITER, 'call']]);
   p.run(HELPER, 'gone', {requestId: 'q1', address: WRITER, seen: 'archived', successor});
   const wanted = successor ? [[SECOND, 'call']] : [], now = p.run(HELPER, 'status', {requestId: 'q2'});
-  same(ways(now), wanted, 'asked before');
-  same(ways(p.run(HELPER, 'ask', asked('q2'))), wanted, 'the same call again');
-  same(ways(p.run(HELPER, 'ask', asked('q3'))), wanted, 'asked after');
+  const check = (answer, id, why) => { same(ways(answer), wanted, why); same(answer.notSent, successor ? undefined : [{requestId: id, to: WRITER, kind: 'call'}], why); };
+  check(now, 'q2', 'asked before');
+  check(p.run(HELPER, 'ask', asked('q2')), 'q2', 'the same call again');
+  check(p.run(HELPER, 'ask', asked('q3')), 'q3', 'asked after');
   if (!successor) return;
   const back = p.pass(p.mine(SECOND, p.pass(now, SECOND)), HELPER);
   same([back.requestId, back.state, back.goesOn.answer.text], ['q2', 'answered', 'On Monday.']);
@@ -61,6 +62,7 @@ for (const successor of [SECOND, null]) test(`the asker is gone, ${successor ? '
   for (const one of [answered, now]) {
     assert.ok(!one.messages.some(m => m.to === HELPER), JSON.stringify(ways(one)));
     if (successor) same(ways(one), [[SECOND, 'return']]);
+    same(one.notSent, successor ? undefined : [{requestId: 'q2', to: HELPER, kind: 'return'}]);
   }
 });
 
@@ -70,6 +72,26 @@ test('what is gone for one station is not gone for another, and other chats stil
   p.run(HELPER, 'gone', {requestId: 'q1', address: WRITER, seen: 'archived', successor: null});
   same(ways(p.mine(WRITER, q2)), [[HELPER, 'return']]);
   same(ways(p.run(WRITER, 'ask', asked('q9'))), [[TOP, 'call']]);
+});
+
+for (const successor of [SECOND, null]) test(`a chat recorded as gone ${successor ? 'with' : 'without'} a successor writes again: its new question gets its answer`, t => {
+  const p = project(t), up = id => p.pass(p.run(HELPER, 'ask', asked(id)), WRITER);
+  up('q1');
+  p.run(WRITER, 'gone', {requestId: 'q1', address: HELPER, seen: 'archived', successor});
+  const answered = p.mine(WRITER, up('q3'));
+  same([ways(answered), answered.notSent], [[[HELPER, 'return']], undefined]);
+  same(p.pass(answered, HELPER).state, 'answered');
+  if (successor) same(ways(p.mine(WRITER, p.run(WRITER, 'status', {requestId: 'q1'}))), [[SECOND, 'return']], 'the older question stays with the successor');
+});
+
+test('the chat above writes again: new questions go to it, and an older one stays with its successor', t => {
+  const p = project(t);
+  p.run(HELPER, 'ask', asked('q1'));
+  const q2 = p.run(HELPER, 'ask', asked('q2'));
+  p.run(HELPER, 'gone', {requestId: 'q1', address: WRITER, seen: 'archived', successor: SECOND});
+  p.pass(p.mine(WRITER, p.pass(q2, WRITER)), HELPER);
+  same(ways(p.run(HELPER, 'ask', asked('q3'))), [[WRITER, 'call']]);
+  same(ways(p.run(HELPER, 'status', {requestId: 'q1'})), [[SECOND, 'call']]);
 });
 
 // ---------------------------------------------------------------- the same question

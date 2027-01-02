@@ -24,7 +24,7 @@
     "role": "interpreter",
     "extends": {
       "id": "base-assistant",
-      "revision": "sha256:c5561d8920b0452c608077692fac4088d9684a7f0a3d033a9cb38d3443bc0393",
+      "revision": "sha256:8a0b0b37a3c99becef6e2416cb0734044294fd2f7056f707d9ce2314d091bf09",
       "patterns": "installed"
     },
     "authority": {

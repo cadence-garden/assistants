@@ -261,8 +261,11 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 | 3 | A place named in words and the same place named by its ID count as two places. So a second request for it is not refused | Name a place always in the same way |
 | 3 | Without a fitting Python the form is not checked here, and a key in the text is not found. The message says "not checked here" | Install Python 3.11 or later with PyYAML |
 | 4 | Of two calls at the same moment the second can be refused with "writer busy". Nothing is lost | Call again |
-| 3 | A marker for a picture that stands as plain text in the difference of a push or merge is refused, as if the picture were missing. In Markdown code it is read as plain text | Build the marker at run time, or put it into Markdown code |
-| 3 | That a chat is gone is known only if somebody recorded it with `question gone`. No program looks for it | Record it when you see it |
+| 3 | A marker for a picture that is only quoted passes in simple Markdown code: a closed fence at the first column, or code marks that open and close on one line. Everywhere else it counts as a real one, so also in the difference of a push or merge | Put the quotation into such code, or build the marker at run time |
+| 3 | A Publisher of package 0.2.0 does not know the message `kind=look`; its words say what to do | Nothing |
+| 3 | That a chat is gone is known only if somebody recorded it with `question gone`. No program looks for it | Record it when you see it. Only a chat on the way of a question can be recorded; for another writer change the settings |
+| 4 | An answer that waited because a chat was gone without a successor is not sent by itself when a successor is named in another question, or when the chat writes again | `notSent` names it; send it yourself |
+| 4 | Two questions that an older version linked stay linked, also when their options differ | Close the second one and ask it anew |
 
 **`shell-sign-gate`**
 
@@ -382,6 +385,7 @@ Level 1: a gap in the proof that you should know before you use the package. Lev
 
 | Level | What | What to do |
 |---|---|---|
+| 2 | A call that only speaks about the settings, such as the text of an issue, can be refused like a change | Put the text into a file |
 | 2 | The check on starting new model sessions does not see a start behind a path that is put together while the program runs | Look at such programs yourself before you let them run |
 
 **Decision levels**

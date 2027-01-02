@@ -65,4 +65,5 @@ the new one. The step is not done a second time beside it.
 
 `gone` with `requestId`, `address`, `seen` (`archived`, `deleted` or `unknown`) and `successor`, its
 new address or `null`. Only when you saw it; a chat that is merely slow is not gone. From then on no
-question of this station goes there: the successor gets it, or `messages` is empty.
+question of this station goes there: the successor gets it, or `notSent` names it. If that
+chat writes again, this ends.

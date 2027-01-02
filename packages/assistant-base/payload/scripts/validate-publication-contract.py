@@ -31,7 +31,9 @@ OPERATION_KEY = re.compile(r'[a-z]+(\.[a-z]+(_[a-z]+)*)?\Z')
 # `board.add_item`). Underscores are allowed in both parts.
 SECONDARY_KEY = re.compile(r'[a-z]+(_[a-z]+)*(\.[a-z]+(_[a-z]+)*)?\Z')
 AUDIENCES = ('public', 'private')
-FENCE_OPEN = re.compile(r' {0,3}(`{3,}|~{3,})(.*)')
+FENCE_OPEN = re.compile(r'(`{3,}|~{3,})(.*)')
+# A fence that is indented or stands in a list, a quotation or a footnote.
+FENCE_LIKE = re.compile(r'(?:[\s>*+-]|\d{1,9}[.)]|\[\^[^\]]+\]:)+(?:`{3,}|~{3,})')
 BACKTICKS = re.compile(r'`+')
 FORMAT_SOURCES = ('template_ref', 'inline', 'template_payload')
 SCHEMAS = Path(__file__).resolve().parents[1] / 'schemas'
@@ -224,41 +226,56 @@ def headings(text):
 def mask_code(text):
     """Blank out markdown code so a quoted picture marker is a literal, not a placement.
 
-    Fenced code blocks (``` or ~~~, three or more, any info string; unclosed runs to
-    the end of the content) and inline code spans (a backtick run up to the next run
-    of the same length) become spaces of the same length, so every offset in the
-    result is the offset in the original content. Line breaks are kept. Indented
-    code blocks (four spaces) are not masked: they are scanned like prose.
+    Only what is code for certain is blanked; in doubt the text stays, and a marker in
+    it is real. So these count as text: a fence that is indented, never closed, or comes
+    after a fence in a list, a quotation or a footnote; everything after a line that
+    begins with `<`; and a code span that is not closed on its own line, holds a table
+    border, or follows a stray mark, a backslash before a mark or a `<` in the same
+    paragraph. Blanked text keeps its length, so every offset is that of the original.
     """
-    blank = lambda part: re.sub(r'[^\n]', ' ', part)
-    out, fence = [], None
-    for line in text.splitlines(keepends=True):
-        body = line.rstrip('\r\n')
-        if fence is None:
-            opening = FENCE_OPEN.fullmatch(body)
-            if opening and not (opening.group(1)[0] == '`' and '`' in opening.group(2)):
-                fence = opening.group(1)
-                out.append(blank(line))
-            else:
-                out.append(line)
-            continue
-        out.append(blank(line))
-        closing = re.fullmatch(r' {0,3}(`+|~+)[ \t]*', body)
-        if closing and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
-            fence = None
-    masked = ''.join(out)
-    runs = list(BACKTICKS.finditer(masked))
-    i = 0
-    while i < len(runs):
-        size = len(runs[i].group(0))
-        close = next((j for j in range(i + 1, len(runs)) if len(runs[j].group(0)) == size), None)
-        if close is None:
-            i += 1
-            continue
-        start, end = runs[i].start(), runs[close].end()
-        masked = masked[:start] + blank(masked[start:end]) + masked[end:]
-        i = close + 1
-    return masked
+    blank = lambda part: re.sub(r'[^\r\n]', ' ', part)
+    lines = re.findall(r'[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+', text)
+    out, i, fences, spans, html = [], 0, True, True, False
+    while i < len(lines):
+        body = lines[i].rstrip('\r\n')
+        opening = FENCE_OPEN.fullmatch(body)
+        if opening and not html and not (body[0] == '`' and '`' in opening.group(2)):
+            mark = opening.group(1)
+            closing = re.compile(' {0,3}' + re.escape(mark[0]) + '{%d,}[ \\t]*' % len(mark))
+            end = next((j for j in range(i + 1, len(lines)) if closing.fullmatch(lines[j].rstrip('\r\n'))), None)
+            if fences and end is not None:
+                out += [blank(line) for line in lines[i:end + 1]]
+                i, spans = end + 1, True
+                continue
+            fences = False
+        elif FENCE_LIKE.match(body):
+            fences = False
+        if re.match(r' {0,3}<', body):
+            html = True
+        if not body.strip():
+            spans = True
+        if html or not spans:
+            out.append(lines[i])
+        else:
+            line, spans = mask_spans(lines[i], blank)
+            out.append(line)
+        i += 1
+    return ''.join(out)
+
+
+def mask_spans(line, blank):
+    """The line with its certain code spans blanked, and whether the next line of the paragraph is still certain."""
+    runs, n, last, out = list(BACKTICKS.finditer(line)), 0, 0, ''
+    while n < len(runs):
+        run = runs[n]
+        before = line[last:run.start()]
+        close = next((m for m in range(n + 1, len(runs)) if len(runs[m].group(0)) == len(run.group(0))), None)
+        inside = line[run.end():runs[close].start()] if close is not None else '|'
+        if '<' in before or before.endswith('\\') or '|' in inside:
+            return out + line[last:], False
+        out += before + blank(line[run.start():runs[close].end()])
+        last, n = runs[close].end(), close + 1
+    return out + line[last:], '<' not in line[last:]
 
 
 def validate_request(request, base=Path('.')):
@@ -303,7 +320,8 @@ def validate_request(request, base=Path('.')):
 
     fmt = request['format'] if isinstance(request['format'], dict) else {}
     # Markers inside markdown code are quoted literals; other markup is scanned whole.
-    scanned = mask_code(text) if fmt.get('markup') in (None, 'markdown') else text
+    html = isinstance(request['content'], dict) and request['content'].get('content_type') == 'text/html'
+    scanned = mask_code(text) if fmt.get('markup') == 'markdown' or ('markup' not in fmt and not html) else text
     plan, seen = [], set()
     for match in MARKER.finditer(scanned):
         mid = match.group(1)

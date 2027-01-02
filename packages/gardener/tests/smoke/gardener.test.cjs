@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const {createRequire} = require('node:module');
 const {spawnSync} = require('node:child_process');
 const {skip, buildGarden, effects, snapshot, changed, gardener, spec, copies, processPackages, install, cleanEnv} = require('./support.cjs');
 
@@ -37,7 +38,10 @@ test('G1 install and doctor: one copy of each package, doctor ok, nothing activa
   assert.strictEqual(r.json.ok, true);
   assert.strictEqual(r.json.activated, false);
   assert.strictEqual(r.json.assistantBase.valid, true);
-  assert.strictEqual(r.json.assistantBase.installed, r.json.assistantBase.pinned);
+  const semver = createRequire(path.join(root, 'package.json'))('semver');
+  const {installed, pinned} = r.json.assistantBase;
+  assert.ok(semver.valid(installed) === installed && pinned.startsWith('^') && semver.valid(pinned.slice(1)) === pinned.slice(1) && semver.satisfies(installed, pinned),
+    `installed Assistant Base ${installed} must be a full version within the caret range ${pinned}`);
   for (const [name, versions] of Object.entries(copies(root))) assert.strictEqual(versions.length, 1, `${name} is installed ${versions.length} times`);
   assert.deepStrictEqual(fx.all(), [], 'doctor ran no git, gh or npm');
 });

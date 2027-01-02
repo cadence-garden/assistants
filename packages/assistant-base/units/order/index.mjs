@@ -14,6 +14,8 @@ export const isOn = order => ['open', 'held'].includes(order.state) || (order.st
 
 const STAYS = ['received', 'question', 'partial', 'uncertain'], ENDS = ['done', 'not-done'];
 
+export const givenTo = order => order.given ?? [order.to];
+
 // `field` is the place in the input that the refusal is about.
 export function refuse(field, words) { throw Object.assign(new Error(words), { field }); }
 
@@ -42,31 +44,38 @@ class Orders {
   // An order with the same matter whose ticket is on, except the ones that the caller names.
   open(matter, except) { return this.list().find(one => isOn(one) && one.matter === matter && !except.includes(one.id)) ?? null; }
 
-  // `to` is null while nobody can take the order: then it is held, and never counts as sent.
+  // `to` is null while nobody can take the order: then it is held, and never counts as sent. `given`: all who got a message
+  // about it, in order; an order of an older version has only `to`.
   // `details` belongs to the kind of order and is kept as it is.
   place({ id, kind, identity, matter, to, message, next, details }) {
     const old = this.get(id);
     if (old && (old.state !== 'held' || old.identity !== identity || old.kind !== kind)) refuse('requestId', 'requestId: this ID stands for an order that is there already; take another ID');
-    return this.save('place', { id, kind, identity, matter, state: to === null ? 'held' : 'open', since: this.now, to, message, next, withdrawn: null, received: false, stuck: false, last: null, looked: null, details });
+    return this.save('place', { id, kind, identity, matter, state: to === null ? 'held' : 'open', since: this.now, to, given: to === null ? [] : [to], message, next, withdrawn: null, received: false, stuck: false, last: null, looked: null, details });
+  }
+
+  // The message goes to somebody else now: that one has to know who had it before.
+  give(order, to) {
+    const given = givenTo(order);
+    return order.state !== 'open' || to === null || given.includes(to) ? order : this.save('give', { ...order, given: [...given, to] });
   }
 
   // `result`: { status, sum, ... }, its form already checked; `senders`: the addresses that count; `compare(order)`: throws
   // where the result does not fit what was ordered.
   take({ id, field, from, senders, result, sumField, compare }) {
     const order = this.need(id, field);
-    if (order.state !== 'held' && ![order.to, ...senders].includes(from)) refuse('--sender', `--sender: this order went to ${order.to}; a result counts only from there`);
+    if (order.state !== 'held' && ![...givenTo(order), ...senders].includes(from)) refuse('--sender', `--sender: this order went to ${order.to}; a result counts only from there`);
     if (order.last && same(order.last, result)) return order;
     if (order.state === 'held') refuse(field, `${field}: this order is held and was never sent, so it has no result`);
     if (order.state !== 'open') refuse(field, `${field}: this order is closed (${order.state}); another result does not change it`);
     if (result[sumField] !== order.message.sha256) refuse(sumField, `${sumField}: this result is for an old revision or another order; the sum of the message that counts is ${order.message.sha256}`);
     compare(order);
-    const { status } = result, next = { ...order, received: true, ...(status === 'done' ? { looked: null, doneAt: this.now } : {}) };
+    const { status } = result, next = { ...order, received: true, by: from, ...(status === 'done' ? { looked: null, doneAt: this.now } : {}) };
     // A word about the arrival does not cover up what is known about the work.
     if (status === 'received' && order.last) return this.save('result', next);
     if (ENDS.includes(status)) next.state = status;
     else if (!STAYS.includes(status)) refuse('status', `status: unknown, ${status}`);
     next.stuck ||= ['partial', 'uncertain'].includes(status);
-    next.last = result;
+    Object.assign(next, { last: result, lastBy: from });
     return this.save('result', next);
   }
 

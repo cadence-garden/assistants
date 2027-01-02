@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import python from '../../lib/python-runtime.cjs';
-import { isOn, refuse, withOrders } from '../order/index.mjs';
+import { givenTo, isOn, refuse, withOrders } from '../order/index.mjs';
 import { goneChats } from '../question/index.mjs';
 import { PLACE, findStation, readInput, record, sha, write } from './station.mjs';
 
@@ -120,17 +120,18 @@ function writerOf(root, gone = new Map()) {
 const oneLine = v => v.replace(/\s+/g, ' ').replace(/\|/g, '/').trim();
 
 // A request card in the form that the hook `ticket-channel` lets through.
-// `to` is the writer of this moment. Another one than before may not know that the first one had it.
+// `to` is the writer of this moment. It may not know who else got the request.
 function messageOf(station, order, to) {
   if (order.state !== 'open' || to === null) return null;
   const { message: { place, sha256 }, details } = order, look = order.stuck, back = !look && order.withdrawn !== null;
+  const others = givenTo(order).filter(one => one !== to);
   const kind = look ? 'look' : back ? 'withdrawal' : 'publication';
   const words = { look: 'only look, write nothing: read what stands at the target now and return the result', withdrawal: 'take back this publication if it has not gone out yet, and say which of the two it is', publication: 'publish what the saved request holds, read it back and return the result' }[kind];
   return [
     'Request card',
     `From → to: ${oneLine(station.owner)} → ${oneLine(to)}`,
     `Request: ${words}. kind=${kind} request=${order.id} place=${place} sha256=${sha256}`,
-    ...(to === order.to ? [] : [`Before: this request went to ${oneLine(order.to)} first. Look whether it stands there already, before anything is written`]),
+    ...(!others.length ? [] : [`Before: this request went to ${others.map(oneLine).join(' and ')} as well. Look first whether it stands there already, before anything is written`]),
     ...(look ? [`Reason: the last word was ${order.last.status === 'partial' ? 'partial' : 'uncertain or came after an uncertain one'}`] : back ? [`Reason: ${oneLine(order.withdrawn.reason)}`] : [`Form: ${details.checked ? 'checked' : 'not checked here'}`]),
     'Reply required: yes',
     `Callback: resume ${oneLine(station.address)} with the result in the form cadence-publication-result-v1, request_id ${order.id}, request_sha256 ${sha256}`,
@@ -141,12 +142,14 @@ const ADVICE = {
   held: 'Nothing was sent, and nobody may be told that it was. Go on with other work; once the missing part is settled, look at the target again and call prepare with the same facts and the new `seen`.',
   open: 'Send the text in `send` to the writer as it stands. The ticket stays until the result is here; `status` prints the text again.',
   back: 'Send the text in `send` to the writer. Until the result is here, count the publication as possibly gone out.',
+  changed: 'Another writer is named now than the one who answered. Send the text in `send` to the new one as it stands; it says who had the request before, and asks to look first.',
   received: 'The writer has it. Go on with other work until the result comes.',
   question: 'Answer the writer on this ticket. If the request itself has to change, withdraw it and prepare a new one.',
   partial: 'Only a part is known to stand there. Do not ask for it a second time. The text in `send` asks the writer only to look.',
   uncertain: 'Nobody knows whether it went out. Do not ask for it a second time. The text in `send` asks the writer only to look.',
   done: 'The writer reports that it stands there. Look once yourself whether it serves its purpose, and say so with `looked`; until then the ticket stays. Then go on with `next`.',
   seen: 'It is done and you have looked. Go on with `next`.',
+  older: 'It is done, and an older version closed it without your look; nothing is saved about one. Go on with `next`.',
   'not-done': 'The writer reports that nothing went out. Mend the reason; a new attempt is a new request with an ID of its own.',
   rest: 'The writer reports not-done, but a part may stand there already. Look at the target first; a new request, with an ID of its own, asks only for what is missing.',
   withdrawn: 'It was never sent, and it will not be. A new attempt is a new request with an ID of its own.',
@@ -155,7 +158,7 @@ const ADVICE = {
 function answerOf(root, station, order) {
   const { id, state, message, last, details } = order, on = isOn(order), writer = writerOf(root, station.gone), to = state === 'open' ? writer.to : order.to;
   const left = order.stuck || [last?.remote_ref, last?.sent_sha256, last?.readback].some(v => v !== undefined && v !== null);
-  const word = state === 'not-done' && left ? 'rest' : state === 'done' && !on ? 'seen' : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : last?.status === 'question' ? 'question' : order.received ? 'received' : 'open';
+  const word = state === 'not-done' && left ? 'rest' : state === 'done' && !on ? (order.looked ? 'seen' : 'older') : state !== 'open' ? state : order.stuck ? (last.status === 'partial' ? 'partial' : 'uncertain') : order.withdrawn ? 'back' : order.received && (order.by ?? order.to) !== to ? 'changed' : last?.status === 'question' && (order.lastBy ?? order.to) === to ? 'question' : order.received ? 'received' : 'open';
   const nobody = state === 'open' && to === null ? `Nobody can take a message now: ${writer.held.missing}. Count the publication as possibly gone out, and do not ask for it a second time. ${writer.held.who} can change that. ` : '';
   return {
     requestId: id, state, ticket: on, withdrawn: order.withdrawn !== null, received: order.received, to, send: messageOf(station, order, to), place: message.place, sha256: message.sha256,
@@ -224,9 +227,10 @@ const OPERATIONS = {
 export async function publish({ root, operation, input, station: address, options, block }) {
   const found = findStation(root, address), station = { ...found, gone: goneChats(path.join(found.folder, 'questions')) }, now = new Date().toISOString();
   return withOrders(path.join(station.folder, 'orders'), now, (orders) => {
+    const print = order => answerOf(root, station, orders.give(order, writerOf(root, station.gone).to));
     if (operation === 'status') {
       if (input.requestId === undefined) return orders.list().filter(isOn).map(({ id, state, last, since, details }) => ({ requestId: id, state, last: last?.status ?? null, action: details.action, target: details.target, since }));
-      return answerOf(root, station, orders.need(input.requestId, 'requestId'));
+      return print(orders.need(input.requestId, 'requestId'));
     }
     let order;
     try { order = OPERATIONS[operation](orders, { root, block, input, station, options }); } catch (error) {
@@ -234,7 +238,7 @@ export async function publish({ root, operation, input, station: address, option
       throw error;
     }
     warnWhenNotIgnored(root);
-    const answer = answerOf(root, station, order);
+    const answer = print(order);
     // The same facts again after the end: the answer is an old one, and says so.
     if (operation === 'prepare' && !['open', 'held'].includes(order.state)) answer.advice = `These facts belong to the request of ${order.since}, which is closed (${order.state}); nothing new was made. To publish them again, call prepare with a requestId of its own. ${answer.advice}`;
     return answer;

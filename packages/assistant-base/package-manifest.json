@@ -436,7 +436,7 @@
     {
       "path": "agents/base-assistant/context-map.json",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "5aa629730216d6c334212de90ea05e776b1f961e70ca33804224532c296c123f"
+      "sha256": "a7468c49ae0c743dfbc6059b8538e609915c7cb1ce1b9d60759ee0eb46d7ce11"
     },
     {
       "path": "agents/base-assistant/core.md",
@@ -466,7 +466,7 @@
     {
       "path": "agents/base-assistant/modules/question-receive.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "1f01fe3337345f243eab65ccfc4e427ca3d364fb6b5648c3a5bf3f96d74338e8"
+      "sha256": "2598d32f75de97193de7648ee6cd380c4447886c03ab96b36fb7d65ab3f2031f"
     },
     {
       "path": "agents/base-assistant/modules/senior-mindset.md",
@@ -836,7 +836,7 @@
     {
       "path": "docs/process/publication-contract.md",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "6e00e0aa8d73b084ee207f94056e9f63176336a054bcb605405b7d2fde10821f"
+      "sha256": "c2fbc06adae8ab3d1c0cdf4f434640e5d2255520bbef4dc0b00a103cc785f87d"
     },
     {
       "path": "docs/process/publication-defaults.md",
@@ -1181,7 +1181,7 @@
     {
       "path": "scripts/validate-publication-contract.py",
       "owner": "@cadence-garden/assistant-base",
-      "sha256": "6af22f8295c5409e2b5e1fc7af95d2072d493ae6dde3c9cb70078ef92c8d2249"
+      "sha256": "6b3195e2db340279f33d2d40c77487fab510d72957688dc198626c00bd5bd73c"
     },
     {
       "path": "scripts/validate-publication-package.py",

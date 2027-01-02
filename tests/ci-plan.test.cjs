@@ -30,7 +30,7 @@ test('a changed package runs its own tests, not those of all that depend on it',
   assert.deepEqual([template.jobs, template.parts, template.tests, template.packages], [[], [], [], ['developer']]);
   const gardener = plan(['packages/gardener/lib/route.mjs']);
   assert.deepEqual([gardener.left, gardener.parts, gardener.tests, gardener.packages], [['sets', 'release-rehearsal'], ['gardener'], ['gardener'], ['gardener']]);
-  // The Gardener names an exact version of Assistant Base, so it moves with it; but not for what it never loads.
+  // The Gardener takes a range of Assistant Base, and a new base goes out beside it, so its tests run with it; but not for what it never loads.
   const base = plan(['packages/assistant-base/lib/resources.cjs']);
   assert.deepEqual([base.jobs, base.parts, base.tests], [['windows', 'sets', 'scrum-linux'], ['assistant-base', 'gardener', ...SETS], ['assistant-base', 'gardener']]);
   assert(plan(['packages/assistant-base/toolshed/package-manifest.json']).tests.includes('gardener'));

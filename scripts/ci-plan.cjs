@@ -4,8 +4,9 @@
 //        node scripts/ci-plan.cjs since <commit>    what the changes since then touch: in a pull request
 //
 // A changed package runs its own tests and is packed, not the tests of all that depend on it: they name a version of it,
-// and get a new one only when their own package.json changes. Only who names an exact version moves in the same commit,
-// so its tests run too. The packages and their tests are read from the folders: a new one is taken up by itself.
+// and get a new one only when their own package.json changes. Who names an exact version moves in the same commit,
+// so its tests run too. So do those of the Gardener for a changed Assistant Base: it takes a range, and a new base goes out
+// beside the Gardener that is there already. The packages and their tests are read from the folders: a new one is taken up by itself.
 // The jobs `test` and `composition` always run; `test` asks here for its packages. The checks of all generated templates,
 // and one garden with every template installed and loaded, are part of it.
 const {execFileSync} = require('node:child_process');
@@ -24,7 +25,7 @@ function folders(at = root) {
   const names = fs.readdirSync(path.join(at, 'packages'), {withFileTypes: true}).filter(e => e.isDirectory() && fs.existsSync(path.join(at, 'packages', e.name, 'package.json'))).map(e => e.name).sort();
   const tests = name => { try { return fs.readdirSync(path.join(at, 'packages', name, 'tests')).some(f => f.endsWith('.test.cjs')); } catch { return false; } };
   const sets = fs.readdirSync(path.join(at, 'packages', BASE, 'tests/sets'), {withFileTypes: true}).filter(e => e.isDirectory()).map(e => e.name).sort();
-  const exact = names.flatMap(name => { const {dependencies, peerDependencies} = read(name); return Object.entries({...dependencies, ...peerDependencies}).filter(([, range]) => /^\d/.test(range)).map(([dep]) => [name, dep.split('/').pop()]); });
+  const exact = names.flatMap(name => { const {dependencies, peerDependencies} = read(name); return Object.entries({...dependencies, ...peerDependencies}).filter(([dep, range]) => /^\d/.test(range) || name === GARDENER && dep.endsWith('/' + BASE)).map(([dep]) => [name, dep.split('/').pop()]); });
   return {names, tested: names.filter(tests), exact, sets};
 }
 // The parts of the job `windows`, side by side: each package with tests, the rest of the repository, and the sets.

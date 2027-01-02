@@ -74,6 +74,48 @@ it('R6 caught and pass: accept-answer where only the card from above brings the 
  const own=g.accept('a',{answer:ownWords()});assert.equal(own.ok,false,'the Gardener may not answer it alone now');
  const r=g.accept('a',{questionCard,answer:questionCard.answer});assert.equal(r.status,'resumed',short(r));assert.deepEqual([g.checkCard('a').answer.text,g.checkCard('a').red_reason],['No.','merge']);
 });
+// Below another Gardener: a check asks about a question without a word; `first` may save an answer of the Gardener before
+// the card from above comes down. `card(word)` is that card, `wordless` or with the word.
+const below=async(t,first)=>{
+ const g=await garden(t,{above:'all'});assert.equal(g.check('a',{red_reason:null}).status,'blocked-decision','set-up: the check asks');
+ const own=ownWords();if(first){const r=g.accept('a',{answer:own});assert.equal(r.status,'resumed',short(r));}
+ const card=(word,answer)=>({...g.checkCard('a'),...(word?{red_reason:'merge'}:{}),asked_in_chat:{words:'May it be merged?',at:now()},answer});
+ return {g,own,card};
+};
+const without=(record,name)=>Object.fromEntries(Object.entries(record).filter(([key])=>key!==name));
+// Each is refused. `first`: an answer is saved already. `more(sent)` is what stands in the call beside the card with `sent`.
+const REFUSALS={
+ 'other words than above':{more:sent=>({answer:{...sent,text:'No, never.'}}),bare:false},
+ 'a repeated answer number with other content':{first:true,sent:()=>words()},
+ 'a wrong revision':{sent:()=>words({revision:2})},
+ 'a wrong supersedes':{first:true,sent:()=>words({revision:2,supersedes:'7'})},
+ 'a date that is none in at':{more:sent=>({answer:sent,at:'yesterday'})},
+ 'a date that is none in answered_at':{sent:()=>words({answered_at:'chat 5'})},
+ 'a date that is none in raised_at':{more:sent=>({answer:sent,humanEscalation:{item:'item-1',mark:'person',level:'red',publisher_receipt:'receipt-1',raised_at:'yesterday'}})},
+ 'a missing field of the answer':{sent:()=>without(words(),'basis')},
+ 'no revision in the answer':{sent:()=>without(words(),'revision')}};
+for(const [name,{first,sent=()=>words(),more=answer=>({answer})}] of Object.entries(REFUSALS))it(`R10 caught: ${name}: the word of the card from above is saved, the answer is not`,async t=>{
+ const {g,own,card}=await below(t,first),answer=sent(),before=g.checkCard('a').answer??null;
+ const no=g.accept('a',{questionCard:card(true,answer),...more(answer)});assert.equal(no.ok,false,short(no));
+ const saved=g.checkCard('a');assert.deepEqual([saved.red_reason,saved.answer??null,saved.asked_in_chat??null],['merge',before,null],short(no));
+ const alone=g.accept('a',{answer:first?{...own,text:'No.',revision:2,supersedes:'1'}:ownWords()});assert.equal(alone.ok,false,`the Gardener may not answer it alone now: ${short(alone)}`);
+ assert.deepEqual(g.checkCard('a').answer??null,before);
+});
+for(const [name,{first,sent=()=>words(),more=answer=>({answer}),bare=true}] of Object.entries(REFUSALS))if(bare)it(`R10 pass: ${name}, on a card without a word: nothing is saved`,async t=>{
+ const {g,card}=await below(t,first),answer=sent(),bytes=g.bytes();
+ const no=g.accept('a',{questionCard:card(false,answer),...more(answer)});assert.equal(no.ok,false,short(no));assert.equal(g.bytes(),bytes,'nothing is saved');
+});
+it('R10 caught: the saved answer repeated beside a card with the word is already applied, and the word is saved',async t=>{
+ const {g,own,card}=await below(t,true),r=g.accept('a',{questionCard:without(card(true,own),'asked_in_chat'),answer:own});
+ assert.equal(r.status,'already-applied',short(r));assert.equal(g.checkCard('a').red_reason,'merge');assert.deepEqual(g.checkCard('a').answer.text,own.text);
+ const alone=g.accept('a',{answer:{...own,text:'No.',revision:2,supersedes:'1'}});assert.equal(alone.ok,false,short(alone));assert.equal(g.checkCard('a').answer.text,own.text);
+});
+for(const [name,more] of Object.entries({'an asking in the chat':{askedInChat:'May it be merged?'},'a receipt':{humanEscalation:{item:'item-1',mark:'person',level:'red',publisher_receipt:'receipt-1',raised_at:now()}}}))
+ it(`R10 caught: ${name} below another Gardener, beside the card with the word, is refused, and the word is saved`,async t=>{
+  const {g,card}=await below(t),no=g.accept('a',{questionCard:card(true),...more});assert.equal(no.ok,false,short(no));
+  assert.deepEqual([g.checkCard('a').red_reason,g.checkCard('a').answer??null],['merge',null],short(no));
+  const alone=g.accept('a',{answer:ownWords()});assert.equal(alone.ok,false,short(alone));
+ });
 it('R6 pass: the same cards without anything else beside them are saved as they came',async t=>{
  const g=await garden(t,{above:'all'});g.asked('a','q',M);const r=g.down('a','q',{...g.cardOf('a','q'),asked_in_chat:{words:'May the page go out?',at:now()},answer:words()});
  assert.equal(r.status,'answer-relayed',short(r));assert.equal(g.answer('a','q'),'Yes, today.');

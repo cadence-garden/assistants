@@ -8,10 +8,10 @@ export function readText(file){
  return text.replace(/^\uFEFF/,'');
 }
 
-// A date, or a date with a time. JavaScript also takes words such as "chat 5" for a date; here they are none.
+// A date, or a date with a time, that the programs can read (`Date.parse`). JavaScript also takes words such as "chat 5" for a date; here they are none.
 const ISO=/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?: ?(?:Z|[+-]\d{2}(?::?\d{2})?))?)?$/i;
 export const isTime=v=>{
  if(typeof v!=='string'||!ISO.test(v.trim()))return false;
  const day=new Date(`${v.trim().slice(0,10)}T00:00:00Z`),hour=Number(v.trim().slice(11,13)||0),minute=Number(v.trim().slice(14,16)||0);
- return !Number.isNaN(day.getTime())&&day.toISOString().slice(0,10)===v.trim().slice(0,10)&&hour<24&&minute<60;
+ return !Number.isNaN(day.getTime())&&day.toISOString().slice(0,10)===v.trim().slice(0,10)&&hour<24&&minute<60&&!Number.isNaN(Date.parse(v));
 };

@@ -254,7 +254,11 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  }
  // A time that cannot be read would let an answer from before the asking pass.
  const raised=humanEscalation?.raised_at??(receiving?at:null);if(raised!==null&&!isTime(raised))missing.push('humanEscalation.raised_at');
- if(missing.length)return {ok:false,status:'returned-unexecuted',missing,writes:[]};
+ if(text(at)&&!isTime(at))missing.push('at');
+ if(!asking&&!receiving&&text(a.answered_at)&&!isTime(a.answered_at))missing.push('answer.answered_at');
+ // The word of the card from above is saved also when the answer beside it has a fault: see `refused`.
+ const faulty={ok:false,status:'returned-unexecuted',missing,writes:[]};
+ if(missing.length&&(!text(requestId)||!text(revision)||!incoming?.red_reason))return faulty;
  const record=readAssignment(root,requestId),d=record?.dispositions?.findLast(x=>x.revision===revision&&x.questionCard&&(!cardId||x.questionCard.request_id===cardId));
  if(!d)return {ok:false,status:'unknown-question',requestId,revision,writes:[]};
  const foreign=otherAsk(d.questionCard,incoming,{requestId,resume:null});if(foreign)return foreign;
@@ -262,11 +266,24 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const card=d.questionCard,state=assignmentState(record),marks=marksOf(root,[record]),node=marks.nodeOf(d);
  if(d.cardOutcome==='closed-unanswered')return {ok:false,status:'closed-unanswered',request_id:card.request_id,resume:null,writes:[]};
  if(state.state==='cancelled'&&!card.answer){
+  if(missing.length)return faulty;
   d.cardOutcome='closed-unanswered';d.held=false;d.closedAt=at;const file=saveAssignment(root,record);
   return {ok:false,status:'closed-unanswered',request_id:card.request_id,detail:'The assignment was cancelled while its card was open; acceptance never resumes.',resume:null,writes:[file]};
  }
+ // A reason that stands only on the card from above counts as well. After a refusal only this word is saved, nothing else.
+ const cardBefore=structuredClone(card);
+ const came=(!asking&&!receiving||Boolean(record.parent))&&incoming?.request_id===card.request_id&&Boolean(incoming.red_reason)&&!wordOn(card);
+ if(came){card.red_reason=isWord(incoming.red_reason)?incoming.red_reason:'authority';card.red_reason_said={by:record.callbacks?.route??'above',at:new Date().toISOString()};if(incoming.red_from&&typeof incoming.red_from==='object')card.red_from=structuredClone(incoming.red_from);}
+ const refused=result=>{
+  if(!came||result.changed)return result;
+  const said=Object.fromEntries(['red_reason','red_reason_said','red_from'].filter(k=>Object.hasOwn(card,k)).map(k=>[k,card[k]]));
+  for(const k of Object.keys(card))delete card[k];
+  const file=saveAssignment(root,(Object.assign(card,cardBefore,said),record));
+  return {...result,detail:`${result.detail?result.detail+' ':''}That only the person decides is saved on the question${result.ok?'':', the answer is not'}.`,changed:true,writes:[file]};
+ };
+ if(missing.length)return refused(faulty);
  if(asking||receiving){
-  if(record.parent)return {ok:false,status:'not-top-gardener',request_id:card.request_id,detail:'Only the top Gardener asks the person; send the card to your caller Gardener.',writes:[]};
+  if(record.parent)return refused({ok:false,status:'not-top-gardener',request_id:card.request_id,detail:'Only the top Gardener asks the person; send the card to your caller Gardener.',writes:[]});
   // What is asked at level red belongs to the person from then on.
   const active=marks.active(node),mark=marks.mark(node);
   const same=asking?words===card.asked_in_chat?.words&&at===card.asked_in_chat?.at:humanEscalation.publisher_receipt===card.human_escalation?.publisher_receipt;
@@ -291,17 +308,6 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
  const escalation=humanEscalation&&typeof humanEscalation==='object'?humanEscalation:card.human_escalation;
  // Below another Gardener the record of the chat comes down with the answered card.
  const above=record.parent&&incoming?.request_id===card.request_id?askedInChat(incoming):null;
- // A reason that stands only on the card from above counts as well. After a refusal only this word is saved, nothing else.
- const cardBefore=structuredClone(card);
- const came=incoming?.request_id===card.request_id&&Boolean(incoming.red_reason)&&!wordOn(card);
- if(came){card.red_reason=isWord(incoming.red_reason)?incoming.red_reason:'authority';card.red_reason_said={by:record.callbacks?.route??'above',at:new Date().toISOString()};if(incoming.red_from&&typeof incoming.red_from==='object')card.red_from=structuredClone(incoming.red_from);}
- const refused=result=>{
-  if(!came||result.changed)return result;
-  const said=Object.fromEntries(['red_reason','red_reason_said','red_from'].filter(k=>Object.hasOwn(card,k)).map(k=>[k,card[k]]));
-  for(const k of Object.keys(card))delete card[k];
-  const file=saveAssignment(root,(Object.assign(card,cardBefore,said),record));
-  return {...result,detail:`${result.detail?result.detail+' ':''}That only the person decides is saved on the question, the answer is not.`,changed:true,writes:[file]};
- };
  // Below another Gardener the person's answer is the one that came down with the card.
  const sent=record.parent&&incoming?.request_id===card.request_id&&marks.mark(node)?incoming.answer:null;
  if(sent){const other=otherThanAbove(card,a,sent,'Send them unchanged in answer.',{requestId,resume:null});if(other)return refused(other);}
@@ -317,12 +323,12 @@ export function answerAcceptanceQuestion({project,requestId,revision,request_id:
   if(refusal?.changed&&record.parent)return {...refusal,detail:refusal.detail+' Below another Gardener, send assignmentEvent to your caller Gardener instead.',assignmentEvent:{to:record.parent.link,requestId:record.parent.requestId,event:{id:`${card.request_id}:blocked`,event:'blocked',requestId:record.parent.requestId,evidence:record.ticket.sourceIssue||card.origin?.item,at,owner:record.ticket.caller,question:card.question,questionCard:card}},resume:null};
   if(refusal)return refused({...refusal,...(record.parent&&!incoming?{detail:refusal.detail+' If it came down already, send the answered card that came down as questionCard beside the answer.'}:{}),resume:null});
  }
- if(old?.refusal)return {...old.refusal,resume:null};
+ if(old?.refusal)return refused({...old.refusal,resume:null});
  const unsaved=old?[...(text(redReason)&&!marks.active(node)?.own?['red_reason']:[]),...(humanEscalation&&typeof humanEscalation==='object'&&!sameContent(humanEscalation,cardBefore.human_escalation)?['humanEscalation']:[]),...(above&&!sameContent(above,cardBefore.asked_in_chat)?['questionCard.asked_in_chat']:[])]:[];
  const other=otherContent(`Answer ${current?.revision}`,unsaved,`Send it with revision ${current?.revision+1} and supersedes "${current?.revision}".`,{requestId,request_id:card.request_id,next_revision:current?.revision+1,resume:null});
- if(other)return other;
- if(old)return {ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]};
- if(!current&&a.revision!==1||current&&(a.revision<=current.revision||String(a.supersedes)!==String(current.revision)))return {ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]};
+ if(other)return refused(other);
+ if(old)return refused({ok:true,status:'already-applied',request_id:card.request_id,answer:current,resume:null,writes:[]});
+ if(!current&&a.revision!==1||current&&(a.revision<=current.revision||String(a.supersedes)!==String(current.revision)))return refused({ok:false,status:'returned-unexecuted',missing:[current?'answer.supersedes':'answer.revision'],writes:[]});
  if(humanEscalation&&typeof humanEscalation==='object')card.human_escalation=humanEscalation;
  if(above)card.asked_in_chat=above;
  const entry={...(text(a.text)?{text:a.text}:{}),...(text(a.reading)?{reading:a.reading}:{}),decided_by:a.decided_by,level:a.level,basis:a.basis,authority_source:a.authority_source,reversible:a.reversible,how_to_undo:a.how_to_undo,answered_at:a.answered_at,revision:a.revision,supersedes:current?.revision??null};

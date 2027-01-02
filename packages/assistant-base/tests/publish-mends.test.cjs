@@ -76,8 +76,11 @@ test('a record of 0.6.2 that is done has no ticket', async () => {
     chain(dir).append({previous, value: {at, op, order: old}});
     previous = chain(dir).list().at(-1).digest;
   }
-  const b = w.status({requestId: 'notes-1'});
+  const b = w.status({requestId: 'notes-1'}), before = w.snapshot();
   same([b.state, b.ticket, ids(w)], ['done', false, []]);
+  const looked = w.looked({requestId: 'notes-1', at: now(), found: 'The new notes.'});
+  for (const {advice} of [b, looked]) assert.doesNotMatch(advice, /you have looked/i);
+  same(w.snapshot(), before, 'nothing is saved about a look');
   same(w.prepare(facts({requestId: 'notes-2', why: 'Another reason.'})).state, 'open');
 });
 
@@ -110,9 +113,60 @@ test('another writer in the settings: `to` and `send` name it, and it first look
   assert.ok(c.ok && c.kind === 'request card', c.why);
   for (const part of [new RegExp(SECOND), new RegExp(WRITER), /\blook/i, /already/i]) assert.match(b.send, part);
   same(w.prepare(facts()).to, SECOND);
-  w.setConfig(ONE_WRITER);
-  const back = w.status({requestId: a.requestId});
-  same([back.to, back.send], [WRITER, a.send], 'the first one again: nothing to say about another');
+});
+
+const THIRD = 'example/third';
+const beforeLine = answer => answer.send.split('\n').filter(line => line.startsWith('Before:'));
+function namesBefore(answer, to, others) {
+  const lines = beforeLine(answer);
+  same([answer.to, lines.length], [to, others.length ? 1 : 0], answer.send);
+  for (const one of [WRITER, SECOND, THIRD]) if (others.length) same(lines[0].includes(one), others.includes(one), `${one} in: ${lines[0]}`);
+  if (others.length) assert.match(lines[0], /\blook\b.*\bfirst\b/i);
+}
+// The saved events again, as a version before this one wrote them: without the fields that `keep` drops.
+async function rewritten(w, keep) {
+  const {chain} = await unit('store.mjs'), dir = path.dirname(w.events()[0]), list = chain(dir).list();
+  fs.rmSync(dir, {recursive: true});
+  let previous = null;
+  for (const {value: {at, op, order}} of list) {
+    chain(dir).append({previous, value: {at, op, order: Object.fromEntries(Object.entries(order).filter(([name]) => keep(name)))}});
+    previous = chain(dir).list().at(-1).digest;
+  }
+}
+
+for (const old of [false, true]) test(`each later card names all the other writers that got one${old ? ', also for a request saved without `given`' : ''}`, async () => {
+  const w = world(), a = w.prepare(facts()), ask = () => w.status({requestId: a.requestId});
+  if (old) await rewritten(w, name => name !== 'given');
+  for (const [to, others] of [[WRITER, []], [SECOND, [WRITER]], [WRITER, [SECOND]], [THIRD, [WRITER, SECOND]]]) {
+    w.setConfig(writers(to));
+    namesBefore(ask(), to, others);
+    const before = w.snapshot();
+    namesBefore(ask(), to, others);
+    same(w.snapshot(), before, `the card for ${to} printed again saves nothing`);
+  }
+});
+
+test('a result counts from every writer that got a card, and from no stranger', () => {
+  for (const sender of [WRITER, SECOND, THIRD, STRANGER]) {
+    const w = world(), a = w.prepare(facts());
+    for (const to of [SECOND, THIRD]) { w.setConfig(writers(to)); w.status({requestId: a.requestId}); }
+    w.setConfig(writers('example/fourth'));
+    if (sender === STRANGER) unchanged(w, () => w.call('result', resultFor(a, 'done'), ['--sender', sender]), /--sender/);
+    else assert.strictEqual(w.result(resultFor(a, 'done'), sender).state, 'done', sender);
+  }
+});
+
+// ---------------------------------------------------------------- the advice after a change of the writer
+
+for (const first of ['received', 'question']) test(`the last word \`${first}\` came from the writer before: the advice says to send the card to the new one`, () => {
+  const plain = world(), p = plain.prepare(facts()), HAS = plain.result(resultFor(p, 'received')).advice;
+  const w = world(), a = w.prepare(facts()), own = w.result(resultFor(a, first)).advice;
+  w.setConfig(writers(SECOND));
+  const changed = w.status({requestId: a.requestId}).advice;
+  assert.ok(changed !== own && changed !== HAS, changed);
+  assert.match(changed, /send .*`send`.* new one/i);
+  same(w.result(resultFor(a, 'received', {at: minutes(1)}), SECOND).advice, HAS);
+  same(w.status({requestId: a.requestId}).advice, HAS);
 });
 
 test('a result counts from the first receiver, a writer of the settings and the present `to`', () => {
@@ -150,14 +204,27 @@ test('the writer is a chat that this station knows as gone: no address and no ca
   run(['question', 'station'], {owner: 'child', address: ME, up: WRITER, down: []});
   const a = run(['publish', 'prepare'], facts());
   same(a.to, WRITER);
-  run(['question', 'ask'], {requestId: 'q1', correlationId: 'o', upstreamRequestId: null, question: 'When?', kind: 'fact', item: 'page', area: 'notes', options: [], recommendation: null,
+  run(['question', 'station'], {owner: 'writer', address: WRITER, up: null, down: [ME]});
+  const placeOf = answer => /\.cadence[\\/]+questions[\\/]+messages[\\/]+[^\s"'`<>()\[\],;]*[a-z0-9]/i.exec(answer.messages[0].send)[0];
+  const receive = (answer, station) => { const r = w.bin(['question', 'receive', placeOf(answer), '--station', station]); same(r.status, 0, JSON.stringify(r.out)); return r.out; };
+  const asked = run(['question', 'ask'], {requestId: 'q1', correlationId: 'o', upstreamRequestId: null, question: 'When?', kind: 'fact', item: 'page', area: 'notes', options: [], recommendation: null,
     holding: {blockedStep: 'write', checkpointRef: 'notes/text.md'}, sourcesChecked: [{source: 'notes', state: 'read', finding: 'silent'}], redReason: null});
+  const there = receive(asked, WRITER);
   run(['question', 'gone'], {requestId: 'q1', address: WRITER, seen: 'archived', successor: null});
   const b = run(['publish', 'status'], {requestId: a.requestId});
   same([b.state, b.ticket, b.to, b.send], ['open', true, null, null]);
   assert.match(b.advice, new RegExp(`${WRITER}|gone|no longer`, 'i'));
   w.setConfig(writers(SECOND));
   same(run(['publish', 'status'], {requestId: a.requestId}).to, SECOND);
+  // The writer writes again: its answer arrives here.
+  w.setConfig(ONE_WRITER);
+  w.put('in/judge.json', JSON.stringify({requestId: 'q1', inputDigest: there.judgment.inputDigest, route: 'mine', reason: 'my area', answer: {text: 'On Monday.', basis: 'the plan', reversible: true, undo: 'change it'}, sources: []}));
+  const answered = w.bin(['question', 'judge', 'in/judge.json', '--station', WRITER]);
+  same(answered.status, 0, JSON.stringify(answered.out));
+  receive(answered.out, ME);
+  const again = run(['publish', 'status'], {requestId: a.requestId});
+  same(again.to, WRITER);
+  assert.ok(again.send);
 });
 
 // ---------------------------------------------------------------- push and merge
@@ -219,6 +286,74 @@ test('a marker in Markdown code is plain text, any other still needs its picture
     w.put('notes/text.md', `${text}\n`);
     unchanged(w, () => w.call('prepare', facts({subject: name, media: pictures})), new RegExp(error));
   }
+});
+
+// A picture marker outside code is always seen; in doubt it counts as real. Only code for certain is literal.
+const FENCE = '`'.repeat(3), M = marker('shot');
+const SEEN = {
+  'a closed fence on a bullet line': `- ${FENCE}\n  a\n  ${FENCE}\n\n${M}`,
+  'a closed fence on a number line': `1. ${FENCE}\n   a\n   ${FENCE}\n\n${M}`,
+  'an open fence on a bullet line': `- ${FENCE}\n${M}`,
+  'an open fence on a number line': `1. ${FENCE}\n\n${M}`,
+  'after the fence of a bullet line, before a further fence': `- ${FENCE}\n${M}\n${FENCE}`,
+  'an indented fence that ended with its item': `- item\n\n  ${FENCE}\n  a\n\n${M}\n`,
+  'an indented fence that ended with its item, then a fence': `1. item\n   ${FENCE}\n${M}\n${FENCE}`,
+  'stray marks in two paragraphs': `a \` b\n\n${M}\n\nc \` d`,
+  'stray marks in two list items': `- a \` b\n- ${M}\n- c \` d`,
+  'stray marks in two headings': `## 5\` wide\n${M}\n## 6\` long`,
+  'stray marks in two table cells': `| a | b | c |\n|---|---|---|\n| 5\` | ${M} | 6\` |`,
+  'between two escaped marks': `\\\` ${M} \\\``,
+  'stray marks on two lines of a paragraph': `a \` b\n${M}\nc \` d`,
+  'a fence of marks never closed': `${FENCE}\n${M}`,
+  'a fence of tildes never closed': `~~~\n${M}`,
+  'a fence after a line that begins with <': `<div>\n\n${FENCE}\n${M}\n${FENCE}`,
+  'code marks after a line that begins with <': `<!-- a -->\n\`${M}\``,
+};
+const LITERAL = {
+  'a fence': `${FENCE}\n${M}\n${FENCE}`,
+  tildes: `~~~\n${M}\n~~~`,
+  'a fence with CRLF': `${FENCE}\r\n${M}\r\n${FENCE}\r\n`,
+  'tildes with CRLF': `~~~\r\n${M}\r\n~~~\r\n`,
+  'one code mark': `Write \`${M}\` here.`,
+  'two code marks': `Write \`\`${M}\`\` here.`,
+  'in a list item': `- write \`${M}\` here`,
+  'in the paragraph after a stray mark': `It is 5\` long.\n\nWrite \`${M}\` here.`,
+};
+
+// The check itself, on a request as it stands: what it finds about pictures, with and without the picture.
+function checker() {
+  const w = world({python: true});
+  w.put('check/shot.png', 'picture');
+  return (text, {picture = false, type = 'text/markdown', markup} = {}) => {
+    w.put('check/text.md', text);
+    w.put('check/request.json', JSON.stringify({schema: 'cadence-publication-request-v1', request_id: 'r1', requester: {role: 'requester', run_id: 'example/requester'}, authority_ref: 'order 12',
+      intent: {action: 'update'}, target: {describe: 'the notes'}, content: {path: 'text.md', sha256: sha(text), content_type: type},
+      media: picture ? [{id: 'shot', path: 'shot.png', sha256: sha('picture'), content_type: 'image/png'}] : [], format: {inline: 'as it stands', ...(markup ? {markup} : {})}}));
+    const {out} = w.bin(['python', path.join(PKG, 'payload/scripts/validate-publication-contract.py'), 'request', 'check/request.json']);
+    return out.ok ? [] : out.errors.map(one => one.code);
+  };
+}
+const SEEN_AS = [['marker_without_media'], []], LITERAL_AS = [[], ['media_without_marker']];
+function judged(cases, wanted, options) {
+  const check = checker(), wrong = [];
+  for (const [name, text] of Object.entries(cases)) {
+    const got = [check(text, options), check(text, {...options, picture: true})];
+    if (JSON.stringify(got) !== JSON.stringify(wanted)) wrong.push([name, got]);
+  }
+  same(wrong, [], '[name, [without the picture, with it]]');
+}
+
+test('form check: a marker outside code is seen', withPython, () => judged(SEEN, SEEN_AS));
+test('form check: in HTML without markup every marker is seen, also in code marks', withPython, () => judged({paragraph: `<p>${M}</p>`, 'code marks': `a \`${M}\` b`, fence: `${FENCE}\n${M}\n${FENCE}`}, SEEN_AS, {type: 'text/html'}));
+test('form check: a marker in code for certain is literal', withPython, () => judged(LITERAL, LITERAL_AS));
+
+// The schema of a request knows no `format.markup`, so such a request is refused for that; what is said about pictures stays.
+test('form check: with markup markdown the same markers are seen and literal', withPython, () => {
+  const check = checker(), pictures = text => check(text, {markup: 'markdown'}).filter(code => code !== 'malformed'), wrong = [];
+  for (const [cases, wanted] of [[SEEN, ['marker_without_media']], [LITERAL, []]]) {
+    for (const [name, text] of Object.entries(cases)) { const got = pictures(text); if (JSON.stringify(got) !== JSON.stringify(wanted)) wrong.push([name, got]); }
+  }
+  same(wrong, []);
 });
 
 test('a binding: `audience` is public or private, and every step after an operation names one', withPython, () => {

@@ -105,8 +105,11 @@ Publisher returns one result for each request ([schema](../../schemas/publicatio
 | `reason`, `question` | Needed for `not-done`, `partial`, `uncertain`; for `question` |
 
 `cadence-assistant-base publish result <file.json> --sender <address>` compares it with the
-request. `done` and `not-done` close the request. `partial` and `uncertain` leave it open, and
-nothing is sent a second time. The command compares Publisher's report with the request, not
+request. `not-done` closes the request. After `done` the ticket stays until the requester has
+looked at the target and says so with `publish looked`. `partial` and `uncertain` leave the
+request open; the next message (`kind=look`) asks Publisher only to read what stands there.
+If the settings name another writer meanwhile, the message names all who had the request
+before and asks to look first. The command compares Publisher's report with the request, not
 with the world: whether the publication serves its purpose, the requester sees by looking.
 
 ## Bindings: how Publisher knows a target

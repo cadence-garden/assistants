@@ -237,12 +237,15 @@ function load(dir) {
 }
 
 // The chats that this station knows as gone, from whatever question: address -> { seen, successor }. One with a successor wins.
+// A chat that wrote again is not gone any more (`back`, the time); what was decided for a question before that stays.
 function goneIn(questions) {
   const gone = new Map();
-  for (const q of questions) for (const [address, one] of Object.entries(q.gone)) if (!gone.get(address)?.successor) gone.set(address, one);
+  for (const q of questions) for (const [address, one] of Object.entries(q.gone)) if (!one.back && !gone.get(address)?.successor) gone.set(address, one);
   return gone;
 }
 export const goneChats = dir => goneIn(load(dir).questions.values());
+
+const isGone = (q, address) => !!q.gone[address] && !q.gone[address].back;
 
 class Station {
   constructor({ dir, me, up, down, now, permissions = null }) {
@@ -276,17 +279,29 @@ class Station {
   }
 
   answer(q) {
-    const { holding } = q.card.question;
+    const { holding } = q.card.question, shown = [q, ...q.shows.map(id => this.questions.get(id))], notSent = shown.flatMap(one => this.notSent(one));
     return structuredClone({
-      requestId: q.id, state: q.state, messages: [q, ...q.shows.map(id => this.questions.get(id))].flatMap(one => one.out.filter(({ to }) => !one.gone[to])), judgment: q.state === 'needs-judgment' ? this.judgment(q) : null,
+      requestId: q.id, state: q.state, messages: shown.flatMap(one => one.out.filter(({ to }) => !isGone(one, to))), ...(notSent.length ? { notSent } : {}), judgment: q.state === 'needs-judgment' ? this.judgment(q) : null,
       goesOn: q.own && q.state === 'answered' ? { ...holding, answer: q.card.answer, correction: q.card.correction } : null, conflict: q.conflict, linkedTo: q.linkedTo,
     });
+  }
+
+  // What somebody waits for and nobody gets, because the chat is gone and has no successor.
+  notSent(q) {
+    const held = q.out.filter(({ to }) => isGone(q, to)).map(({ to, kind }) => ({ requestId: q.id, to, kind })), { callback, about } = q.card;
+    const lost = !q.own && ['answered', 'returned-not-mine'].includes(q.state) && isSkipped(q.card, callback.address) && !q.out.some(one => one.kind === 'return') && !(about && callback.up === this.me.address);
+    return [...held, ...(lost ? [{ requestId: q.id, to: callback.address, kind: 'return' }] : [])];
+  }
+
+  // A chat that writes is there.
+  isBack(address) {
+    for (const q of this.questions.values()) if (isGone(q, address)) q.gone[address] = { ...q.gone[address], back: this.now };
   }
 
   // The address counts at the moment of sending: what another question recorded as gone holds for this one too.
   turnAway(q) {
     const known = goneIn(this.questions.values());
-    for (let next; (next = q.out.find(({ to }) => known.has(to) && !q.gone[to]));) {
+    for (let next; (next = q.out.find(({ to }) => known.has(to) && !isGone(q, to)));) {
       const { to } = next, one = known.get(to);
       if (goesBackTo(q, to) || (q.to === to && q.called.includes(to))) OPERATIONS.gone(this, { requestId: q.id, address: to, ...one }); else q.gone[to] = one;
     }
@@ -441,11 +456,12 @@ class Station {
     q.out = [];
     if (q.own) return;
     const { card } = q, before = q.hop ?? card.chain.length;
+    const isOff = address => isSkipped(card, address) && !(q.gone[address]?.back && !q.gone[address].successor);
     let at = before - 1;
-    while (at >= 0 && isSkipped(card, card.chain[at].address)) at -= 1;
+    while (at >= 0 && isOff(card.chain[at].address)) at -= 1;
     card.chain.forEach((one, i) => { one.used = i > at; }); // the station that gets it takes its own address off
     let to = at >= 0 ? card.chain[at].address : card.callback.address;
-    if (at < 0 && isSkipped(card, to)) {
+    if (at < 0 && isOff(to)) {
       const { up } = card.callback, { successor = null } = q.gone[to] ?? {};
       if (!successor && card.about && up === this.me.address) { this.takeOver(q); return; }
       to = successor ?? (card.about && up && !isSkipped(card, up) ? up : null);
@@ -635,6 +651,7 @@ const OPERATIONS = {
     const before = old?.card.question, word = before?.redReason, given = card.question.redReason;
     const other = word === null ? given !== null && kind !== 'return' : given !== null && given !== word;
     need(!old || (!other && same(before, { ...card.question, redReason: word })), `${card.question.requestId}: this ID stands for another question`);
+    s.isBack(from);
     return { call: () => s.receiveCall(from, card), return: () => s.receiveReturn(from, card), cancel: () => s.receiveCancel(from, card) }[kind]();
   },
 
